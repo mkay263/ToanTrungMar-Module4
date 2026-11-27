@@ -44,6 +44,56 @@ import {
   type StoredMetadata,
 } from './service';
 
+interface QuickLedInFlightLockEntry {
+  startedAt: number;
+  idempotencyKey: string;
+}
+
+const QUICK_LED_IN_FLIGHT_LOCK_TTL_MS = 120_000;
+
+const globalForQuickLedInFlightLocks = globalThis as unknown as {
+  __toantrungQuickLedInFlightLocks?: Map<string, QuickLedInFlightLockEntry>;
+};
+
+function getQuickLedInFlightLocks(): Map<string, QuickLedInFlightLockEntry> {
+  if (!globalForQuickLedInFlightLocks.__toantrungQuickLedInFlightLocks) {
+    globalForQuickLedInFlightLocks.__toantrungQuickLedInFlightLocks = new Map();
+  }
+  return globalForQuickLedInFlightLocks.__toantrungQuickLedInFlightLocks;
+}
+
+export function acquireQuickLedInFlightLock(params: {
+  designRequestId: number;
+  userId: number;
+  task: 'quick_led_ai' | 'led_screen_content';
+  clientIdempotencyKey?: string | null;
+}): { lockKey: string; idempotencyKey: string } {
+  const locks = getQuickLedInFlightLocks();
+  const lockKey = `${params.designRequestId}:${params.userId}:${params.task}`;
+  const now = Date.now();
+  const existing = locks.get(lockKey);
+  if (existing && now - existing.startedAt < QUICK_LED_IN_FLIGHT_LOCK_TTL_MS) {
+    throw new Error(
+      params.task === 'quick_led_ai'
+        ? 'Yêu cầu hòa sáng AI cho dự án này đang được xử lý. Vui lòng đợi hoàn tất trước khi bấm lại để tránh gọi trùng API tính phí.'
+        : 'Yêu cầu tạo nội dung màn hình LED bằng AI đang được xử lý. Vui lòng đợi hoàn tất trước khi bấm lại để tránh gọi trùng API tính phí.'
+    );
+  }
+
+  const trimmedClientKey = params.clientIdempotencyKey?.trim();
+  const idempotencyKey =
+    trimmedClientKey && trimmedClientKey.length > 0
+      ? trimmedClientKey
+      : `${params.task}-${params.designRequestId}-${params.userId}-${now}`;
+
+  locks.set(lockKey, { startedAt: now, idempotencyKey });
+  return { lockKey, idempotencyKey };
+}
+
+export function releaseQuickLedInFlightLock(lockKey: string): void {
+  getQuickLedInFlightLocks().delete(lockKey);
+}
+
 function decodeBase64Payload(raw: string): Buffer {
   const stripped = (raw || '').replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').trim();
   return Buffer.from(stripped, 'base64');
@@ -304,7 +354,7 @@ export async function autoDetectLedPlacement(
 export async function executeQuickLedInstall(
   actor: SessionUserDto,
   requestId: number,
-  input: LedQuickInstallRequestDto
+  input: LedQuickInstallRequestDto & { idempotencyKey?: string | null }
 ) {
   await assertCanAccessDesignProject(actor, requestId);
 
@@ -436,209 +486,220 @@ export async function executeQuickLedInstall(
     );
   }
 
-  const origBuf = input.originalPhotoBase64 ? decodeBase64Payload(input.originalPhotoBase64) : null;
-  const occBuf = input.occlusionMaskBase64 ? decodeBase64Payload(input.occlusionMaskBase64) : null;
-  let alphaMaskBuf = input.alphaMaskBase64 ? decodeBase64Payload(input.alphaMaskBase64) : null;
-
-  if (!alphaMaskBuf && guidedValidation.widthPx && guidedValidation.heightPx) {
-    alphaMaskBuf = generateFeatheredAlphaMaskPng({
-      width: guidedValidation.widthPx,
-      height: guidedValidation.heightPx,
-      quad: canonicalPrimaryQuad,
-      shapeType: primaryScreen.shapeType,
-      polygonPoints: primaryScreen.polygonPoints,
-      cornerRadiusPct: primaryScreen.cornerRoundnessPct ?? primaryScreen.cornerRadiiPct?.tl ?? 0,
-    });
-  }
-
-  const inpaintPrompt = buildMaskedLedInpaintPrompt({
-    shapeTypes: input.screens.map((s) => s.shapeType),
-    contextHint: input.contextHint,
-    contentSummary: input.contentSummary,
-    screenCount: input.screens.length,
+  const { lockKey, idempotencyKey: effectiveIdempotencyKey } = acquireQuickLedInFlightLock({
+    designRequestId: requestId,
+    userId: actor.id,
+    task: 'quick_led_ai',
+    clientIdempotencyKey: input.idempotencyKey,
   });
 
-  const nextVerEst = (existing.assetVersions[0]?.versionNumber ?? 0) + 1;
-  const providerResult = await AiDesignProviderFactory.executePerspectiveWithFallback(
-    {
-      workflow: 'perspective_3d',
-      prompt: inpaintPrompt,
-      referenceImageUrl: `quick-led-req-${requestId}`,
-      referenceImageBuffer: guidedBuffer,
-      referenceImageMimeType: guidedValidation.detectedMimeType || 'image/png',
-      maskImageBuffer: alphaMaskBuf || undefined,
-      placementQuad: canonicalPrimaryQuad,
-      compositingMode: 'REALISTIC',
-      dimensions: {
-        widthM: currentMeta.screenWidthM ?? 4.8,
-        heightM: currentMeta.screenHeightM ?? 2.7,
-        aspectRatio: existing.aspectRatio || '16:9',
-      },
-      quality: 'high_quality',
-      modelId: cloudTarget.modelId,
-      idempotencyKey: `quick-ai-${requestId}-v${nextVerEst}-${Date.now()}`,
-      disableLocalFallback: true,
-      requireReferenceEdit: true,
-    },
-    cloudTarget.providerId
-  );
+  try {
+    const origBuf = input.originalPhotoBase64 ? decodeBase64Payload(input.originalPhotoBase64) : null;
+    const occBuf = input.occlusionMaskBase64 ? decodeBase64Payload(input.occlusionMaskBase64) : null;
+    let alphaMaskBuf = input.alphaMaskBase64 ? decodeBase64Payload(input.alphaMaskBase64) : null;
 
-  const outCheck = validateGeneratedImageBuffer(providerResult.imageBuffer);
-  if (providerResult.status !== 'success' || !outCheck.isValid) {
-    await recordAiUsageAttempt(prisma, {
-      idempotencyKey: `quick-ai-fail-${requestId}-${Date.now()}`,
+    if (!alphaMaskBuf && guidedValidation.widthPx && guidedValidation.heightPx) {
+      alphaMaskBuf = generateFeatheredAlphaMaskPng({
+        width: guidedValidation.widthPx,
+        height: guidedValidation.heightPx,
+        quad: canonicalPrimaryQuad,
+        shapeType: primaryScreen.shapeType,
+        polygonPoints: primaryScreen.polygonPoints,
+        cornerRadiusPct: primaryScreen.cornerRoundnessPct ?? primaryScreen.cornerRadiiPct?.tl ?? 0,
+      });
+    }
+
+    const inpaintPrompt = buildMaskedLedInpaintPrompt({
+      shapeTypes: input.screens.map((s) => s.shapeType),
+      contextHint: input.contextHint,
+      contentSummary: input.contentSummary,
+      screenCount: input.screens.length,
+    });
+
+    const nextVerEst = (existing.assetVersions[0]?.versionNumber ?? 0) + 1;
+    const providerResult = await AiDesignProviderFactory.executePerspectiveWithFallback(
+      {
+        workflow: 'perspective_3d',
+        prompt: inpaintPrompt,
+        referenceImageUrl: `quick-led-req-${requestId}`,
+        referenceImageBuffer: guidedBuffer,
+        referenceImageMimeType: guidedValidation.detectedMimeType || 'image/png',
+        maskImageBuffer: alphaMaskBuf || undefined,
+        placementQuad: canonicalPrimaryQuad,
+        compositingMode: 'REALISTIC',
+        dimensions: {
+          widthM: currentMeta.screenWidthM ?? 4.8,
+          heightM: currentMeta.screenHeightM ?? 2.7,
+          aspectRatio: existing.aspectRatio || '16:9',
+        },
+        quality: 'high_quality',
+        modelId: cloudTarget.modelId,
+        idempotencyKey: effectiveIdempotencyKey,
+        disableLocalFallback: true,
+        requireReferenceEdit: true,
+      },
+      cloudTarget.providerId
+    );
+
+    const outCheck = validateGeneratedImageBuffer(providerResult.imageBuffer);
+    if (providerResult.status !== 'success' || !outCheck.isValid) {
+      await recordAiUsageAttempt(prisma, {
+        idempotencyKey: `${effectiveIdempotencyKey}-fail`,
+        attemptNumber: nextVerEst,
+        moduleCode: '05-ai-design',
+        taskType: '3d_perspective',
+        userId: actor.id,
+        designRequestId: requestId,
+        modelName: cloudTarget.modelId,
+        promptTokens: null,
+        completionTokens: null,
+        totalTokens: null,
+        costMicros: null,
+        durationMs: providerResult.durationMs,
+        status: providerResult.status === 'timeout' ? 'timeout' : 'failed',
+        errorMessage: providerResult.errorMessage || outCheck.errorMessage || 'Cloud AI failed',
+      }).catch(() => null);
+
+      throw new Error(
+        providerResult.errorMessage ||
+          outCheck.errorMessage ||
+          'Cloud AI tạm thời không trả về ảnh hợp lệ. Bản lắp nhanh của bạn vẫn an toàn.'
+      );
+    }
+
+    let finalBuf = providerResult.imageBuffer;
+    let finalMime = outCheck.detectedMimeType || providerResult.mimeType || 'image/png';
+    let pixelGuardApplied = false;
+    let protectedPixelsPct = 0;
+    let guardNote = '';
+
+    if (origBuf && origBuf.length > 32 && alphaMaskBuf && alphaMaskBuf.length > 32) {
+      const guarded = applyPostAiPixelGuard({
+        originalPngBuffer: origBuf,
+        aiResultBuffer: providerResult.imageBuffer,
+        alphaMaskPngBuffer: alphaMaskBuf,
+        occlusionMaskPngBuffer: occBuf,
+      });
+      finalBuf = guarded.imageBuffer;
+      finalMime = guarded.mimeType;
+      pixelGuardApplied = guarded.appliedGuard;
+      protectedPixelsPct = guarded.protectedPixelsPct;
+      guardNote = guarded.note;
+    }
+
+    const finalCheck = validateGeneratedImageBuffer(finalBuf);
+    const savedFile = savePrivateBusinessFile({
+      bucket: 'design',
+      prefix: `quick-led-ai-req-${requestId}`,
+      fileBuffer: finalBuf,
+      declaredMimeType: finalCheck.detectedMimeType || finalMime,
+    });
+
+    const hasActualTokens = providerResult.tokensActual !== false && providerResult.totalTokens > 0;
+    const aiLog = await recordAiUsageAttempt(prisma, {
+      idempotencyKey: `${effectiveIdempotencyKey}-ok`,
       attemptNumber: nextVerEst,
+      providerRequestId: `${providerResult.provider}-${requestId}-quick-v${nextVerEst}`,
       moduleCode: '05-ai-design',
       taskType: '3d_perspective',
       userId: actor.id,
       designRequestId: requestId,
-      modelName: cloudTarget.modelId,
-      promptTokens: null,
-      completionTokens: null,
-      totalTokens: null,
-      costMicros: null,
+      modelName: providerResult.modelUsed || cloudTarget.modelId,
+      promptTokens: hasActualTokens ? providerResult.promptTokens : null,
+      completionTokens: hasActualTokens ? providerResult.completionTokens : null,
+      totalTokens: hasActualTokens ? providerResult.totalTokens : null,
+      costMicros: providerResult.costMicros > 0n ? providerResult.costMicros : null,
+      costCurrency: providerResult.costCurrency,
       durationMs: providerResult.durationMs,
-      status: providerResult.status === 'timeout' ? 'timeout' : 'failed',
-      errorMessage: providerResult.errorMessage || outCheck.errorMessage || 'Cloud AI failed',
-    }).catch(() => null);
-
-    throw new Error(
-      providerResult.errorMessage ||
-        outCheck.errorMessage ||
-        'Cloud AI tạm thời không trả về ảnh hợp lệ. Bản lắp nhanh của bạn vẫn an toàn.'
-    );
-  }
-
-  let finalBuf = providerResult.imageBuffer;
-  let finalMime = outCheck.detectedMimeType || providerResult.mimeType || 'image/png';
-  let pixelGuardApplied = false;
-  let protectedPixelsPct = 0;
-  let guardNote = '';
-
-  if (origBuf && origBuf.length > 32 && alphaMaskBuf && alphaMaskBuf.length > 32) {
-    const guarded = applyPostAiPixelGuard({
-      originalPngBuffer: origBuf,
-      aiResultBuffer: providerResult.imageBuffer,
-      alphaMaskPngBuffer: alphaMaskBuf,
-      occlusionMaskPngBuffer: occBuf,
+      status: 'success',
     });
-    finalBuf = guarded.imageBuffer;
-    finalMime = guarded.mimeType;
-    pixelGuardApplied = guarded.appliedGuard;
-    protectedPixelsPct = guarded.protectedPixelsPct;
-    guardNote = guarded.note;
-  }
 
-  const finalCheck = validateGeneratedImageBuffer(finalBuf);
-  const savedFile = savePrivateBusinessFile({
-    bucket: 'design',
-    prefix: `quick-led-ai-req-${requestId}`,
-    fileBuffer: finalBuf,
-    declaredMimeType: finalCheck.detectedMimeType || finalMime,
-  });
+    const promptSummary =
+      input.note ||
+      `Hòa sáng AI Siêu thực (${shapeLabels}${input.screens.length > 1 ? ` · ${input.screens.length} màn` : ''})${
+        input.variantLabel ? ` · ${input.variantLabel}` : ''
+      }`;
 
-  const hasActualTokens = providerResult.tokensActual !== false && providerResult.totalTokens > 0;
-  const aiLog = await recordAiUsageAttempt(prisma, {
-    idempotencyKey: `quick-ai-ok-${requestId}-v${nextVerEst}-${Date.now()}`,
-    attemptNumber: nextVerEst,
-    providerRequestId: `${providerResult.provider}-${requestId}-quick-v${nextVerEst}`,
-    moduleCode: '05-ai-design',
-    taskType: '3d_perspective',
-    userId: actor.id,
-    designRequestId: requestId,
-    modelName: providerResult.modelUsed || cloudTarget.modelId,
-    promptTokens: hasActualTokens ? providerResult.promptTokens : null,
-    completionTokens: hasActualTokens ? providerResult.completionTokens : null,
-    totalTokens: hasActualTokens ? providerResult.totalTokens : null,
-    costMicros: providerResult.costMicros > 0n ? providerResult.costMicros : null,
-    costCurrency: providerResult.costCurrency,
-    durationMs: providerResult.durationMs,
-    status: 'success',
-  });
+    const createdVersion = await createDesignAssetVersionSafe(requestId, (versionNumber) => ({
+      designRequestId: requestId,
+      versionNumber,
+      versionType: 'ai_draft',
+      storageObjectKey: savedFile.storageObjectKey,
+      mimeType: savedFile.mimeType,
+      fileSizeBytes: savedFile.fileSizeBytes,
+      promptUsed: promptSummary,
+      parametersJson: JSON.stringify({
+        generationOrigin: 'CLOUD_AI',
+        taskCode: 'perspective_compose',
+        providerId: providerResult.provider,
+        modelUsed: providerResult.modelUsed || cloudTarget.modelId,
+        requestedModel: cloudTarget.modelId,
+        reportedModel: providerResult.reportedModel ?? null,
+        reportedModelNote: providerResult.reportedModelNote ?? null,
+        costState: providerResult.costState || 'unknown',
+        tokensActual: Boolean(providerResult.tokensActual),
+        referenceSitePhotoId: input.photoId || null,
+        placementQuad: canonicalPrimaryQuad,
+        ledScreens: input.screens,
+        pixelGuardApplied,
+        protectedPixelsPct,
+        guardNote,
+        variantLabel: input.variantLabel || null,
+        contextHint: input.contextHint || null,
+        marketingFormat: input.marketingFormat || 'original',
+        actualWidthPx: finalCheck.widthPx,
+        actualHeightPx: finalCheck.heightPx,
+      }),
+      aiUsageLogId: aiLog.log.id,
+      uploadedByUserId: actor.id,
+      isApprovedFinal: false,
+    }));
 
-  const promptSummary =
-    input.note ||
-    `Hòa sáng AI Siêu thực (${shapeLabels}${input.screens.length > 1 ? ` · ${input.screens.length} màn` : ''})${
-      input.variantLabel ? ` · ${input.variantLabel}` : ''
-    }`;
-
-  const createdVersion = await createDesignAssetVersionSafe(requestId, (versionNumber) => ({
-    designRequestId: requestId,
-    versionNumber,
-    versionType: 'ai_draft',
-    storageObjectKey: savedFile.storageObjectKey,
-    mimeType: savedFile.mimeType,
-    fileSizeBytes: savedFile.fileSizeBytes,
-    promptUsed: promptSummary,
-    parametersJson: JSON.stringify({
-      generationOrigin: 'CLOUD_AI',
-      taskCode: 'perspective_compose',
-      providerId: providerResult.provider,
-      modelUsed: providerResult.modelUsed || cloudTarget.modelId,
-      requestedModel: cloudTarget.modelId,
-      reportedModel: providerResult.reportedModel ?? null,
-      reportedModelNote: providerResult.reportedModelNote ?? null,
-      costState: providerResult.costState || 'unknown',
-      tokensActual: Boolean(providerResult.tokensActual),
-      referenceSitePhotoId: input.photoId || null,
+    const nextMeta: StoredMetadata = {
+      ...currentMeta,
       placementQuad: canonicalPrimaryQuad,
       ledScreens: input.screens,
+    };
+
+    await prisma.designRequest.update({
+      where: { id: requestId },
+      data: {
+        aiDraftImageUrl: savedFile.storageObjectKey,
+        installPositionJson: JSON.stringify(nextMeta),
+        designStatus: 'ai_drafting',
+        processingTimeMs: (existing.processingTimeMs ?? 0) + providerResult.durationMs,
+        tokenCost: (existing.tokenCost ?? 0) + (hasActualTokens ? providerResult.totalTokens : 0),
+        totalCostMicros: (existing.totalCostMicros ?? 0n) + providerResult.costMicros,
+        version: { increment: 1 },
+      },
+    });
+
+    bumpDomainRevisions(['design', 'reports'], 'design_quick_led_ai');
+
+    return {
+      requestId,
+      versionId: createdVersion.id,
+      versionNumber: createdVersion.versionNumber,
+      downloadUrl: `/api/v1/design/asset/${createdVersion.id}`,
+      generationOrigin: 'CLOUD_AI' as const,
       pixelGuardApplied,
       protectedPixelsPct,
       guardNote,
-      variantLabel: input.variantLabel || null,
-      contextHint: input.contextHint || null,
-      marketingFormat: input.marketingFormat || 'original',
-      actualWidthPx: finalCheck.widthPx,
-      actualHeightPx: finalCheck.heightPx,
-    }),
-    aiUsageLogId: aiLog.log.id,
-    uploadedByUserId: actor.id,
-    isApprovedFinal: false,
-  }));
-
-  const nextMeta: StoredMetadata = {
-    ...currentMeta,
-    placementQuad: canonicalPrimaryQuad,
-    ledScreens: input.screens,
-  };
-
-  await prisma.designRequest.update({
-    where: { id: requestId },
-    data: {
-      aiDraftImageUrl: savedFile.storageObjectKey,
-      installPositionJson: JSON.stringify(nextMeta),
-      designStatus: 'ai_drafting',
-      processingTimeMs: (existing.processingTimeMs ?? 0) + providerResult.durationMs,
-      tokenCost: (existing.tokenCost ?? 0) + (hasActualTokens ? providerResult.totalTokens : 0),
-      totalCostMicros: (existing.totalCostMicros ?? 0n) + providerResult.costMicros,
-      version: { increment: 1 },
-    },
-  });
-
-  bumpDomainRevisions(['design', 'reports'], 'design_quick_led_ai');
-
-  return {
-    requestId,
-    versionId: createdVersion.id,
-    versionNumber: createdVersion.versionNumber,
-    downloadUrl: `/api/v1/design/asset/${createdVersion.id}`,
-    generationOrigin: 'CLOUD_AI' as const,
-    pixelGuardApplied,
-    protectedPixelsPct,
-    guardNote,
-    modelUsed: providerResult.modelUsed || cloudTarget.modelId,
-    costFormatted:
-      providerResult.costMicros > 0n
-        ? `$${(Number(providerResult.costMicros) / 1_000_000).toFixed(3)}`
-        : 'Theo gateway',
-  };
+      modelUsed: providerResult.modelUsed || cloudTarget.modelId,
+      costFormatted:
+        providerResult.costMicros > 0n
+          ? `$${(Number(providerResult.costMicros) / 1_000_000).toFixed(3)}`
+          : 'Theo gateway',
+    };
+  } finally {
+    releaseQuickLedInFlightLock(lockKey);
+  }
 }
 
 export async function generateLedScreenContent(
   actor: SessionUserDto,
   requestId: number,
-  input: GenerateLedScreenContentRequestDto
+  input: GenerateLedScreenContentRequestDto & { idempotencyKey?: string | null }
 ): Promise<{
   ok: boolean;
   dataUrl: string;
@@ -661,79 +722,90 @@ export async function generateLedScreenContent(
     );
   }
 
-  const ratio = input.aspectRatio || '16:9';
-  const [rw, rh] = ratio.split(':').map(Number);
-  const wPx = rw && rh && rw < rh ? 1024 : rw === rh ? 1024 : 1536;
-  const hPx = rw && rh && rw < rh ? 1536 : 1024;
-
-  const builtPrompt = buildLedScreenContentPrompt({
-    prompt: input.prompt,
-    shapeType: (input.shapeType || null) as LedScreenShapeType | null,
-    transparentMode: input.transparentMode,
+  const { lockKey, idempotencyKey: effectiveIdempotencyKey } = acquireQuickLedInFlightLock({
+    designRequestId: requestId,
+    userId: actor.id,
+    task: 'led_screen_content',
+    clientIdempotencyKey: input.idempotencyKey,
   });
 
-  const result = await AiDesignProviderFactory.executeBannerWithFallback(
-    {
-      workflow: 'banner',
-      prompt: builtPrompt,
-      dimensions: { widthPx: wPx, heightPx: hPx, aspectRatio: ratio },
-      quality: 'high_quality',
-      modelId: cloudTarget.modelId,
-      idempotencyKey: `led-content-${requestId}-${Date.now()}`,
-      disableLocalFallback: true,
-    },
-    cloudTarget.providerId
-  );
+  try {
+    const ratio = input.aspectRatio || '16:9';
+    const [rw, rh] = ratio.split(':').map(Number);
+    const wPx = rw && rh && rw < rh ? 1024 : rw === rh ? 1024 : 1536;
+    const hPx = rw && rh && rw < rh ? 1536 : 1024;
 
-  const imgCheck = validateGeneratedImageBuffer(result.imageBuffer);
-  if (result.status !== 'success' || !imgCheck.isValid) {
+    const builtPrompt = buildLedScreenContentPrompt({
+      prompt: input.prompt,
+      shapeType: (input.shapeType || null) as LedScreenShapeType | null,
+      transparentMode: input.transparentMode,
+    });
+
+    const result = await AiDesignProviderFactory.executeBannerWithFallback(
+      {
+        workflow: 'banner',
+        prompt: builtPrompt,
+        dimensions: { widthPx: wPx, heightPx: hPx, aspectRatio: ratio },
+        quality: 'high_quality',
+        modelId: cloudTarget.modelId,
+        idempotencyKey: effectiveIdempotencyKey,
+        disableLocalFallback: true,
+      },
+      cloudTarget.providerId
+    );
+
+    const imgCheck = validateGeneratedImageBuffer(result.imageBuffer);
+    if (result.status !== 'success' || !imgCheck.isValid) {
+      await recordAiUsageAttempt(prisma, {
+        idempotencyKey: `${effectiveIdempotencyKey}-fail`,
+        attemptNumber: 1,
+        moduleCode: '05-ai-design',
+        taskType: 'banner',
+        userId: actor.id,
+        designRequestId: requestId,
+        modelName: cloudTarget.modelId,
+        promptTokens: null,
+        completionTokens: null,
+        totalTokens: null,
+        costMicros: null,
+        durationMs: result.durationMs,
+        status: result.status === 'timeout' ? 'timeout' : 'failed',
+        errorMessage: result.errorMessage || imgCheck.errorMessage || 'Generate LED content failed',
+      }).catch(() => null);
+
+      throw new Error(
+        result.errorMessage || imgCheck.errorMessage || 'Không thể tạo nội dung màn hình từ Cloud AI.'
+      );
+    }
+
+    const hasTokens = result.tokensActual !== false && result.totalTokens > 0;
     await recordAiUsageAttempt(prisma, {
-      idempotencyKey: `led-content-fail-${requestId}-${Date.now()}`,
+      idempotencyKey: `${effectiveIdempotencyKey}-ok`,
       attemptNumber: 1,
       moduleCode: '05-ai-design',
       taskType: 'banner',
       userId: actor.id,
       designRequestId: requestId,
-      modelName: cloudTarget.modelId,
-      promptTokens: null,
-      completionTokens: null,
-      totalTokens: null,
-      costMicros: null,
+      modelName: result.modelUsed || cloudTarget.modelId,
+      promptTokens: hasTokens ? result.promptTokens : null,
+      completionTokens: hasTokens ? result.completionTokens : null,
+      totalTokens: hasTokens ? result.totalTokens : null,
+      costMicros: result.costMicros > 0n ? result.costMicros : null,
+      costCurrency: result.costCurrency,
       durationMs: result.durationMs,
-      status: result.status === 'timeout' ? 'timeout' : 'failed',
-      errorMessage: result.errorMessage || imgCheck.errorMessage || 'Generate LED content failed',
+      status: 'success',
     }).catch(() => null);
 
-    throw new Error(
-      result.errorMessage || imgCheck.errorMessage || 'Không thể tạo nội dung màn hình từ Cloud AI.'
-    );
+    const mime = imgCheck.detectedMimeType || result.mimeType || 'image/png';
+    return {
+      ok: true,
+      dataUrl: `data:${mime};base64,${result.imageBuffer.toString('base64')}`,
+      mimeType: mime,
+      providerId: result.provider,
+      modelUsed: result.modelUsed || cloudTarget.modelId,
+      durationMs: result.durationMs,
+    };
+  } finally {
+    releaseQuickLedInFlightLock(lockKey);
   }
-
-  const hasTokens = result.tokensActual !== false && result.totalTokens > 0;
-  await recordAiUsageAttempt(prisma, {
-    idempotencyKey: `led-content-ok-${requestId}-${Date.now()}`,
-    attemptNumber: 1,
-    moduleCode: '05-ai-design',
-    taskType: 'banner',
-    userId: actor.id,
-    designRequestId: requestId,
-    modelName: result.modelUsed || cloudTarget.modelId,
-    promptTokens: hasTokens ? result.promptTokens : null,
-    completionTokens: hasTokens ? result.completionTokens : null,
-    totalTokens: hasTokens ? result.totalTokens : null,
-    costMicros: result.costMicros > 0n ? result.costMicros : null,
-    costCurrency: result.costCurrency,
-    durationMs: result.durationMs,
-    status: 'success',
-  }).catch(() => null);
-
-  const mime = imgCheck.detectedMimeType || result.mimeType || 'image/png';
-  return {
-    ok: true,
-    dataUrl: `data:${mime};base64,${result.imageBuffer.toString('base64')}`,
-    mimeType: mime,
-    providerId: result.provider,
-    modelUsed: result.modelUsed || cloudTarget.modelId,
-    durationMs: result.durationMs,
-  };
 }

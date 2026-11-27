@@ -17,10 +17,12 @@ import {
   type ProviderGenerationResult,
   type ProviderStatusInfo,
 } from './types';
+import { validateSafeHttpUrl } from './model-registry.service';
 
 export interface OpenAiImageProviderOptions {
   apiKey?: string | null;
   apiEndpoint?: string | null;
+  baseUrl?: string | null;
   activeModel?: string | null;
 }
 
@@ -32,26 +34,56 @@ export class OpenAiImageProvider implements AiDesignProvider {
 
   constructor(opts?: OpenAiImageProviderOptions) {
     this.apiKey = opts?.apiKey || process.env.OPENAI_API_KEY || null;
-    this.apiEndpoint = opts?.apiEndpoint || 'https://api.openai.com/v1/images/generations';
-    this.activeModel = opts?.activeModel || 'gpt-image-1';
+    this.apiEndpoint = (
+      opts?.baseUrl ||
+      opts?.apiEndpoint ||
+      'https://api.openai.com/v1/images/generations'
+    ).trim();
+    this.activeModel =
+      opts?.activeModel && opts.activeModel !== 'gpt-2.5-image'
+        ? opts.activeModel
+        : 'gpt-image-1';
+  }
+
+  private resolveSafeEndpoint(pathSuffix: '/images/generations' | '/images/edits'): string {
+    const raw = (this.apiEndpoint || 'https://api.openai.com/v1/images/generations')
+      .trim()
+      .replace(/\.+$/, '')
+      .replace(/\/+$/, '');
+    const checked = validateSafeHttpUrl(raw);
+    if (!checked.valid) {
+      throw new Error(checked.error || 'Endpoint AI không hợp lệ theo chính sách SSRF.');
+    }
+    if (/\/images\/generations$/i.test(raw)) {
+      return pathSuffix === '/images/generations'
+        ? raw
+        : raw.replace(/\/images\/generations$/i, '/images/edits');
+    }
+    if (/\/images\/edits$/i.test(raw)) {
+      return pathSuffix === '/images/edits'
+        ? raw
+        : raw.replace(/\/images\/edits$/i, '/images/generations');
+    }
+    const parsed = new URL(raw);
+    if (parsed.pathname === '' || parsed.pathname === '/') {
+      return `${parsed.origin}/v1${pathSuffix}`;
+    }
+    return `${raw}${pathSuffix}`;
+  }
+
+  private resolveGenerationsEndpoint(): string {
+    return this.resolveSafeEndpoint('/images/generations');
   }
 
   private resolveEditsEndpoint(): string {
-    const base = this.apiEndpoint || 'https://api.openai.com/v1/images/generations';
-    if (/\/images\/generations\/?$/i.test(base)) {
-      return base.replace(/\/images\/generations\/?$/i, '/images/edits');
-    }
-    if (/\/images\/edits\/?$/i.test(base)) {
-      return base;
-    }
-    return `${base.replace(/\/+$/, '')}/images/edits`;
+    return this.resolveSafeEndpoint('/images/edits');
   }
 
   getStatusInfo(): ProviderStatusInfo {
     const isConfigured = Boolean(this.apiKey);
     return {
       provider: 'openai_dalle',
-      providerName: 'OpenAI GPT 2.5 Image / GPT-Image-1 & DALL-E 3',
+      providerName: 'OpenAI GPT Image 1 & DALL-E 3',
       isConfigured,
       statusLabel: isConfigured ? 'Đã kết nối API Key' : 'Chưa cấu hình API Key (OPENAI_API_KEY)',
       activeModel: this.activeModel,
@@ -161,8 +193,9 @@ export class OpenAiImageProvider implements AiDesignProvider {
           });
         }
       } else {
+        const generationsEndpoint = this.resolveGenerationsEndpoint();
         const bodyPayload: Record<string, unknown> = {
-          model: isGptImageModel ? apiModel : 'dall-e-3',
+          model: apiModel || 'gpt-image-1',
           prompt: input.prompt,
           n: 1,
           size: isGptImageModel ? '1536x1024' : '1024x1024',
@@ -170,7 +203,7 @@ export class OpenAiImageProvider implements AiDesignProvider {
         if (!isGptImageModel) {
           bodyPayload.response_format = 'b64_json';
         }
-        res = await fetch(this.apiEndpoint || 'https://api.openai.com/v1/images/generations', {
+        res = await fetch(generationsEndpoint, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${this.apiKey}`,
@@ -220,13 +253,16 @@ export class OpenAiImageProvider implements AiDesignProvider {
       if (b64) {
         imgBuf = Buffer.from(b64, 'base64');
       } else if (json.data?.[0]?.url) {
-        try {
-          const imgRes = await fetch(json.data[0].url, { signal: AbortSignal.timeout(25000) });
-          if (imgRes.ok) {
-            imgBuf = Buffer.from(await imgRes.arrayBuffer());
+        const dlCheck = validateSafeHttpUrl(json.data[0].url);
+        if (dlCheck.valid) {
+          try {
+            const imgRes = await fetch(json.data[0].url, { signal: AbortSignal.timeout(25000) });
+            if (imgRes.ok) {
+              imgBuf = Buffer.from(await imgRes.arrayBuffer());
+            }
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
         }
       }
 
@@ -357,8 +393,9 @@ export class OpenAiImageProvider implements AiDesignProvider {
           });
         }
       } else {
+        const generationsEndpoint = this.resolveGenerationsEndpoint();
         const bodyPayload: Record<string, unknown> = {
-          model: isGptImageModel ? apiModel : 'dall-e-3',
+          model: apiModel || 'gpt-image-1',
           prompt: input.prompt,
           n: 1,
           size: isGptImageModel
@@ -372,7 +409,7 @@ export class OpenAiImageProvider implements AiDesignProvider {
         if (!isGptImageModel) {
           bodyPayload.response_format = 'b64_json';
         }
-        res = await fetch(this.apiEndpoint || 'https://api.openai.com/v1/images/generations', {
+        res = await fetch(generationsEndpoint, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${this.apiKey}`,
@@ -422,13 +459,16 @@ export class OpenAiImageProvider implements AiDesignProvider {
       if (b64) {
         imgBuf = Buffer.from(b64, 'base64');
       } else if (json.data?.[0]?.url) {
-        try {
-          const imgRes = await fetch(json.data[0].url, { signal: AbortSignal.timeout(25000) });
-          if (imgRes.ok) {
-            imgBuf = Buffer.from(await imgRes.arrayBuffer());
+        const dlCheck = validateSafeHttpUrl(json.data[0].url);
+        if (dlCheck.valid) {
+          try {
+            const imgRes = await fetch(json.data[0].url, { signal: AbortSignal.timeout(25000) });
+            if (imgRes.ok) {
+              imgBuf = Buffer.from(await imgRes.arrayBuffer());
+            }
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
         }
       }
 

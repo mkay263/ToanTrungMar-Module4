@@ -85,6 +85,66 @@ export async function assertCanAccessStorageObjectKey(
     );
   }
 
+  // Enforce M01 attachment rules for any leads/ object key (blocks quote_doc & restricts DESIGNER scope)
+  if (normalized.startsWith('leads/')) {
+    const attachment = await prisma.leadAttachment.findFirst({
+      where: {
+        OR: [{ fileUrl: normalized }, { fileUrl: `/${normalized}` }],
+      },
+      include: {
+        lead: { select: { id: true, assignedSalesId: true, createdByUserId: true } },
+      },
+    });
+    if (attachment) {
+      if (attachment.attachmentType === 'quote_doc') {
+        throw new ForbiddenDesignProjectAccessError(
+          'Tài liệu báo giá (quote_doc) bị cấm truy cập qua kho thiết kế.'
+        );
+      }
+      if (user.roleCode === 'DESIGNER') {
+        const hasDesignReq = await prisma.designRequest.count({
+          where: { leadId: attachment.leadId },
+        });
+        if (hasDesignReq === 0) {
+          throw new ForbiddenDesignProjectAccessError(
+            'Thiết kế chỉ được truy cập tệp của Lead có yêu cầu thiết kế.'
+          );
+        }
+        return;
+      }
+      if (['ADMIN', 'BOD', 'SALES_LEAD'].includes(user.roleCode)) {
+        return;
+      }
+      if (
+        user.roleCode === 'SALES' &&
+        (attachment.lead.assignedSalesId === user.id || attachment.lead.createdByUserId === user.id)
+      ) {
+        return;
+      }
+      throw new ForbiddenDesignProjectAccessError();
+    }
+    // Unregistered leads/ file: only ADMIN/BOD/SALES_LEAD or a DesignRequest explicitly referencing it
+    if (!['ADMIN', 'BOD', 'SALES_LEAD'].includes(user.roleCode)) {
+      const linkedReq = await prisma.designRequest.findFirst({
+        where: {
+          OR: [
+            { sitePhotoUrl: normalized },
+            { aiDraftImageUrl: normalized },
+            { finalRenderUrl: normalized },
+          ],
+        },
+        include: {
+          lead: { select: { assignedSalesId: true, createdByUserId: true } },
+        },
+      });
+      if (!linkedReq || !canUserAccessDesignProject(user, linkedReq)) {
+        throw new ForbiddenDesignProjectAccessError();
+      }
+      return;
+    }
+    return;
+  }
+
   if (['ADMIN', 'BOD', 'SALES_LEAD', 'DESIGNER'].includes(user.roleCode)) {
     return;
   }

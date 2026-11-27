@@ -65,7 +65,7 @@ export function validateSafeHttpUrl(rawUrl: string): { valid: boolean; normalize
     if (u.protocol !== 'https:' && u.protocol !== 'http:') {
       return { valid: false, error: 'Endpoint chỉ hỗ trợ giao thức http/https.' };
     }
-    const host = u.hostname.toLowerCase();
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     const isPrivateOrLocal =
       host === 'localhost' ||
       host === '::1' ||
@@ -75,6 +75,10 @@ export function validateSafeHttpUrl(rawUrl: string): { valid: boolean; normalize
       host.startsWith('192.168.') ||
       host.startsWith('169.254.') ||
       /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('::ffff:') ||
       host.endsWith('.local') ||
       host.endsWith('.internal');
 
@@ -1048,10 +1052,13 @@ export class AiModelRegistryService {
             models: cached.models.filter((m) => m.providerId === 'openai_dalle'),
           };
         }
+        const isOfficialOpenAi = /^https:\/\/api\.openai\.com(\/|$)/i.test(
+          openAiCred.apiEndpoint || 'https://api.openai.com/v1'
+        );
         return this.discoverOpenAiCompatibleModels(
           'openai_dalle',
-          'OpenAI Official API',
-          'direct_official',
+          isOfficialOpenAi ? 'OpenAI Official API' : 'OpenAI-Compatible Gateway (openai_dalle)',
+          isOfficialOpenAi ? 'direct_official' : 'openai_compatible_gateway',
           openAiCred.apiKey,
           openAiCred.apiEndpoint || 'https://api.openai.com/v1',
           existingMap
@@ -1107,9 +1114,17 @@ export class AiModelRegistryService {
         models.push(...r.models);
       }
 
-      // BFL & Stability: official APIs do not expose a standard dynamic /models catalog list
+      // BFL & Stability: official APIs do not expose a standard dynamic /models catalog list,
+      // while 3rd-party OpenAI-compatible gateways use openai_compatible_gateway connectionKind.
       for (const staticPid of ['flux_bfl', 'stability_ai'] as const) {
         const cred = resolveEffectiveProviderCredential(staticPid, stored);
+        const isOfficialHost =
+          staticPid === 'flux_bfl'
+            ? /^https:\/\/([a-z0-9-]+\.)?(bfl\.ml|bfl\.ai)(\/|$)/i.test(cred.apiEndpoint || '')
+            : /^https:\/\/([a-z0-9-]+\.)?stability\.ai(\/|$)/i.test(cred.apiEndpoint || '');
+        const connKind: AiConnectionKind = isOfficialHost
+          ? 'direct_official'
+          : 'openai_compatible_gateway';
         const staticModels =
           staticPid === 'flux_bfl'
             ? ['flux-1.1-pro-ultra', 'flux-1-fill-pro']
@@ -1117,14 +1132,16 @@ export class AiModelRegistryService {
         connections.push({
           providerId: staticPid,
           providerName: staticPid === 'flux_bfl' ? 'Black Forest Labs (FLUX)' : 'Stability AI (SD 3.5)',
-          connectionKind: 'direct_official',
+          connectionKind: connKind,
           configuredEndpoint: cred.apiEndpoint,
           hasCredential: Boolean(cred.apiKey),
           maskedCredential: maskSecretValue(cred.apiKey),
           listApiSupported: false,
           listApiStatus: cred.apiKey ? 'unsupported' : 'not_configured',
           listApiDetail: cred.apiKey
-            ? 'Provider không hỗ trợ List Models API chuẩn; dùng danh sách model cấu hình thủ công.'
+            ? isOfficialHost
+              ? 'Provider chính hãng dùng danh sách model cấu hình thủ công.'
+              : 'Đang kết nối qua Gateway bên thứ 3 chuẩn OpenAI.'
             : 'Chưa cấu hình API Key.',
           discoveredModelCount: staticModels.length,
           lastDiscoveryAt: nowIso,
@@ -1137,7 +1154,7 @@ export class AiModelRegistryService {
             modelId: mId,
             displayName: mId,
             providerId: staticPid,
-            connectionKind: 'direct_official',
+            connectionKind: connKind,
             listedInCatalog: false,
             supportedOperations: inferred.ops,
             taskStatuses:

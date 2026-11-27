@@ -329,3 +329,308 @@ test('M05-12: QuadCoordinatesSchema and containsCustomerPiiInPrompt validate geo
   assert.equal(containsCustomerPiiInPrompt('Gửi bản thiết kế qua khach@gmail.com').hasPii, true);
   assert.equal(containsCustomerPiiInPrompt('Thiết kế banner màn hình LED P2.5 tông xanh navy').hasPii, false);
 });
+
+const {
+  AiDesignProviderFactory,
+  UniversalCloudAiProvider,
+  OpenAiImageProvider,
+  validateSafeHttpUrl,
+} = require('../providers/index.ts');
+const {
+  acquireQuickLedInFlightLock,
+  releaseQuickLedInFlightLock,
+} = require('../quick-led-studio.service.ts');
+
+const TINY_PNG_B64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAADklEQVQI12NgQAX//v0DAA9kA/0X1+6bAAAAAElFTkSuQmCC';
+
+test('M05-13: Model catalog uses real gpt-image-1 and marks gemini-3.5-flash-lite supportsInpainting=false', () => {
+  const os = require('node:os');
+  const prevStorageRoot = process.env.STORAGE_ROOT;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'm05-catalog-test-'));
+  process.env.STORAGE_ROOT = tmpDir;
+  globalThis.__toantrungMultiAiConfigCache = null;
+  try {
+    const { catalog } = AiDesignProviderFactory.getCatalog();
+    const openai = catalog.find((c) => c.providerId === 'openai_dalle');
+    assert.ok(openai);
+    assert.equal(openai.providerName, 'OpenAI GPT Image 1');
+    assert.equal(openai.activeModel, 'gpt-image-1');
+    assert.ok(!openai.models.some((m) => m.id === 'gpt-2.5-image'), 'fake gpt-2.5-image alias must not appear');
+    assert.ok(openai.models.some((m) => m.id === 'gpt-image-1' && m.name === 'OpenAI GPT Image 1'));
+
+    const google = catalog.find((c) => c.providerId === 'google_imagen');
+    assert.ok(google);
+    const flashLite = google.models.find((m) => m.id === 'gemini-3.5-flash-lite');
+    assert.ok(flashLite);
+    assert.equal(flashLite.supportsInpainting, false);
+    assert.ok(google.models.some((m) => m.id === 'gemini-2.5-flash-image' && m.supportsInpainting === true));
+  } finally {
+    if (prevStorageRoot === undefined) delete process.env.STORAGE_ROOT;
+    else process.env.STORAGE_ROOT = prevStorageRoot;
+    globalThis.__toantrungMultiAiConfigCache = null;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('M05-14: validateSafeHttpUrl enforces HTTPS-only and blocks private/local/IPv6 SSRF targets', () => {
+  assert.equal(validateSafeHttpUrl('https://openrouter.ai/api/v1').valid, true);
+  assert.equal(validateSafeHttpUrl('https://api.bfl.ml/v1/flux-pro-1.1-ultra').valid, true);
+  assert.equal(validateSafeHttpUrl('http://api.openai.com/v1').valid, false);
+  assert.equal(validateSafeHttpUrl('https://localhost/v1').valid, false);
+  assert.equal(validateSafeHttpUrl('https://127.0.0.1/v1').valid, false);
+  assert.equal(validateSafeHttpUrl('https://169.254.169.254/latest/meta-data').valid, false);
+  assert.equal(validateSafeHttpUrl('https://10.0.0.5/v1').valid, false);
+  assert.equal(validateSafeHttpUrl('https://192.168.1.10/v1').valid, false);
+  assert.equal(validateSafeHttpUrl('https://[::1]/v1').valid, false);
+});
+
+test('M05-15: flux_bfl routes official api.bfl.ml via x-key + polling_url and 3rd-party gateway via OpenAI Bearer', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    // 1. Official BFL (api.bfl.ml)
+    const bflCalls = [];
+    globalThis.fetch = async (url, init) => {
+      bflCalls.push({ url: String(url), init });
+      if (bflCalls.length === 1) {
+        return new Response(
+          JSON.stringify({
+            id: 'task-123',
+            polling_url: 'https://api.bfl.ml/v1/get_result?id=task-123',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (bflCalls.length === 2) {
+        return new Response(
+          JSON.stringify({
+            status: 'Ready',
+            result: { sample: 'https://delivery.bfl.ml/out.png' },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(Buffer.from(TINY_PNG_B64, 'base64'), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      });
+    };
+
+    const officialFlux = new UniversalCloudAiProvider({
+      providerId: 'flux_bfl',
+      providerName: 'FLUX Official',
+      apiKey: 'bfl-test-key',
+      apiEndpoint: 'https://api.bfl.ml/v1/flux-pro-1.1-ultra',
+      activeModel: 'flux-1.1-pro-ultra',
+      costPerImageUsd: 0.035,
+      notes: '',
+    });
+    const resOfficial = await officialFlux.generateBannerDraft({
+      workflow: 'banner',
+      prompt: 'LED showroom banner',
+      dimensions: { widthPx: 1280, heightPx: 720, aspectRatio: '16:9' },
+      quality: 'high_quality',
+      idempotencyKey: 'test-bfl-1',
+    });
+    assert.equal(resOfficial.status, 'success');
+    assert.equal(bflCalls.length, 3);
+    assert.equal(bflCalls[0].init.headers['x-key'], 'bfl-test-key');
+    const sentBflBody = JSON.parse(bflCalls[0].init.body);
+    assert.equal(typeof sentBflBody.width, 'number');
+    assert.equal(typeof sentBflBody.height, 'number');
+    assert.equal(bflCalls[1].url, 'https://api.bfl.ml/v1/get_result?id=task-123');
+    assert.equal(bflCalls[1].init.headers['x-key'], 'bfl-test-key');
+
+    // 2. 3rd-party OpenAI-compatible gateway for flux_bfl
+    const proxyCalls = [];
+    globalThis.fetch = async (url, init) => {
+      proxyCalls.push({ url: String(url), init });
+      return new Response(
+        JSON.stringify({ data: [{ b64_json: TINY_PNG_B64 }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const proxyFlux = new UniversalCloudAiProvider({
+      providerId: 'flux_bfl',
+      providerName: 'FLUX via OneAPI',
+      apiKey: 'sk-proxy-key',
+      baseUrl: 'https://oneapi.example.com/v1',
+      activeModel: 'flux-1.1-pro-ultra',
+      costPerImageUsd: 0.035,
+      notes: '',
+    });
+    const resProxy = await proxyFlux.generateBannerDraft({
+      workflow: 'banner',
+      prompt: 'LED showroom banner',
+      dimensions: { widthPx: 1280, heightPx: 720, aspectRatio: '16:9' },
+      quality: 'high_quality',
+      idempotencyKey: 'test-bfl-2',
+    });
+    assert.equal(resProxy.status, 'success');
+    assert.equal(proxyCalls.length, 1);
+    assert.equal(proxyCalls[0].url, 'https://oneapi.example.com/v1/images/generations');
+    assert.equal(proxyCalls[0].init.headers.Authorization, 'Bearer sk-proxy-key');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('M05-16: stability_ai routes official api.stability.ai via multipart/form-data + Accept JSON and 3rd-party via OpenAI JSON', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    // 1. Official Stability AI
+    const stabCalls = [];
+    globalThis.fetch = async (url, init) => {
+      stabCalls.push({ url: String(url), init });
+      return new Response(
+        JSON.stringify({ image: TINY_PNG_B64, finish_reason: 'SUCCESS' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const officialStab = new UniversalCloudAiProvider({
+      providerId: 'stability_ai',
+      providerName: 'Stability Official',
+      apiKey: 'sk-stab-key',
+      apiEndpoint: 'https://api.stability.ai/v2beta/stable-image/generate/sd3',
+      activeModel: 'sd3.5-large',
+      costPerImageUsd: 0.03,
+      notes: '',
+    });
+    const resOfficial = await officialStab.generateBannerDraft({
+      workflow: 'banner',
+      prompt: 'Outdoor LED billboard',
+      dimensions: { widthPx: 1536, heightPx: 1024, aspectRatio: '3:2' },
+      quality: 'high_quality',
+      idempotencyKey: 'test-stab-1',
+    });
+    assert.equal(resOfficial.status, 'success');
+    assert.equal(stabCalls.length, 1);
+    assert.equal(stabCalls[0].init.headers.Authorization, 'Bearer sk-stab-key');
+    assert.equal(stabCalls[0].init.headers.Accept, 'application/json');
+    assert.ok(stabCalls[0].init.body instanceof FormData);
+
+    // 2. 3rd-party OpenAI-compatible gateway for stability_ai
+    const proxyCalls = [];
+    globalThis.fetch = async (url, init) => {
+      proxyCalls.push({ url: String(url), init });
+      return new Response(
+        JSON.stringify({ data: [{ b64_json: TINY_PNG_B64 }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const proxyStab = new UniversalCloudAiProvider({
+      providerId: 'stability_ai',
+      providerName: 'Stability via LiteLLM',
+      apiKey: 'sk-litellm-key',
+      baseUrl: 'https://litellm.example.com/v1',
+      activeModel: 'sd3.5-large',
+      costPerImageUsd: 0.03,
+      notes: '',
+    });
+    const resProxy = await proxyStab.generateBannerDraft({
+      workflow: 'banner',
+      prompt: 'Outdoor LED billboard',
+      dimensions: { widthPx: 1536, heightPx: 1024, aspectRatio: '3:2' },
+      quality: 'high_quality',
+      idempotencyKey: 'test-stab-2',
+    });
+    assert.equal(resProxy.status, 'success');
+    assert.equal(proxyCalls.length, 1);
+    assert.equal(proxyCalls[0].url, 'https://litellm.example.com/v1/images/generations');
+    assert.equal(proxyCalls[0].init.headers['Content-Type'], 'application/json');
+
+    // 3. OpenAiImageProvider custom baseUrl + SSRF block
+    const oaCalls = [];
+    globalThis.fetch = async (url, init) => {
+      oaCalls.push({ url: String(url), init });
+      return new Response(
+        JSON.stringify({ data: [{ b64_json: TINY_PNG_B64 }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+    const oaProxy = new OpenAiImageProvider({
+      apiKey: 'sk-or-test',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      activeModel: 'gpt-image-1',
+    });
+    const oaRes = await oaProxy.generateBannerDraft({
+      workflow: 'banner',
+      prompt: 'Conference LED backdrop',
+      dimensions: { widthPx: 1536, heightPx: 1024, aspectRatio: '3:2' },
+      quality: 'high_quality',
+      idempotencyKey: 'test-oa-1',
+    });
+    assert.equal(oaRes.status, 'success');
+    assert.equal(oaCalls[0].url, 'https://openrouter.ai/api/v1/images/generations');
+
+    const ssrfProvider = new OpenAiImageProvider({
+      apiKey: 'sk-test',
+      baseUrl: 'http://127.0.0.1:8080/v1',
+      activeModel: 'gpt-image-1',
+    });
+    const ssrfRes = await ssrfProvider.generateBannerDraft({
+      workflow: 'banner',
+      prompt: 'Should be blocked',
+      dimensions: { widthPx: 1024, heightPx: 1024, aspectRatio: '1:1' },
+      quality: 'high_quality',
+      idempotencyKey: 'test-ssrf-1',
+    });
+    assert.equal(ssrfRes.status, 'failed');
+    assert.match(ssrfRes.errorMessage || '', /SSRF|HTTPS/i);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('M05-17: acquireQuickLedInFlightLock prevents concurrent duplicate Cloud AI calls and releases cleanly', () => {
+  const lock1 = acquireQuickLedInFlightLock({
+    designRequestId: 501,
+    userId: 7,
+    task: 'quick_led_ai',
+    clientIdempotencyKey: 'client-key-abc',
+  });
+  assert.equal(lock1.idempotencyKey, 'client-key-abc');
+
+  assert.throws(
+    () =>
+      acquireQuickLedInFlightLock({
+        designRequestId: 501,
+        userId: 7,
+        task: 'quick_led_ai',
+        clientIdempotencyKey: 'client-key-abc',
+      }),
+    /đang được xử lý/i
+  );
+
+  // Different task on same request is allowed concurrently
+  const lock2 = acquireQuickLedInFlightLock({
+    designRequestId: 501,
+    userId: 7,
+    task: 'led_screen_content',
+  });
+  assert.ok(lock2.idempotencyKey.startsWith('led_screen_content-501-7-'));
+
+  assert.throws(
+    () =>
+      acquireQuickLedInFlightLock({
+        designRequestId: 501,
+        userId: 7,
+        task: 'led_screen_content',
+      }),
+    /đang được xử lý/i
+  );
+
+  // Release and verify subsequent call succeeds
+  releaseQuickLedInFlightLock(lock1.lockKey);
+  releaseQuickLedInFlightLock(lock2.lockKey);
+
+  const lock1Retry = acquireQuickLedInFlightLock({
+    designRequestId: 501,
+    userId: 7,
+    task: 'quick_led_ai',
+  });
+  releaseQuickLedInFlightLock(lock1Retry.lockKey);
+});
