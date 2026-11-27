@@ -1187,14 +1187,7 @@ export async function getM04ResultsReportSpec(
     if (isL2Valid(l)) {
       cur.validCount += 1;
       if (hasQuoteEvidence(l)) cur.quotedCount += 1;
-      const ch = normalizeMarketingChannelDisplay({
-        marketingSource: l.tracking?.marketingSource,
-        utmSource: l.tracking?.utmSource,
-        utmMedium: l.tracking?.utmMedium,
-        gclid: l.tracking?.gclid,
-        contactChannel: l.contactChannel,
-      });
-      if (ch === 'Google Ads' || ch === 'Quảng cáo Facebook') {
+      if (isPaidAdLeadRecord(l)) {
         cur.adLeadCount += 1;
       }
       if (l.pipelineStatus === 'won') cur.wonCount += 1;

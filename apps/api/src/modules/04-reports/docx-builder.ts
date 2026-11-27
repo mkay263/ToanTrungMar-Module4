@@ -1,4 +1,5 @@
 import { ZipArchive } from '../../core/export/xlsx-builder';
+import { getVietnamDateParts } from '../../core/reporting-dates';
 import type { SessionUserDto } from '@toantrung/contracts';
 import { getScopedReportsDashboard } from './service';
 import { getM04ResultsReportSpec } from './m04-spec.service';
@@ -348,7 +349,7 @@ export async function generateScopedReportDocxBuffer(
     }),
   ]);
 
-  const dateStamp = new Date().toISOString().slice(0, 10);
+  const dateStamp = getVietnamDateParts(new Date()).dateStr;
   const docCode = params?.docCode || `TT-BC-${dateStamp.replace(/-/g, '')}`;
   const reportTitle =
     params?.title ||
