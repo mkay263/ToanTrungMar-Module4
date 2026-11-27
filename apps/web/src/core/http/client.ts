@@ -3,6 +3,7 @@ import {
   inferDomainsFromApiPath,
   inferReadDependenciesForApiPath,
   publishDataSync,
+  registerBroadcastCacheInvalidator,
   type SyncDomain,
 } from './data-sync-bus';
 
@@ -218,6 +219,8 @@ export function invalidateApiCacheByDomains(domains: SyncDomain[]): void {
     }
   }
 }
+
+registerBroadcastCacheInvalidator(invalidateApiCacheByDomains);
 
 export function prefetchApiCache(path: string): void {
   if (typeof window === 'undefined') return;

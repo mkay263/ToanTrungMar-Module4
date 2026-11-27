@@ -1,4 +1,4 @@
-import { jsonError, jsonSuccess } from '../../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../../core/http';
 import { requireAuthenticatedSession } from '../../../../../../core/permissions';
 import { SelectGoogleResourcesSchema } from '@toantrung/contracts';
 import { saveSelectedResources } from '../../../../../../modules/02-tracking-sync/google-oauth.service';
@@ -9,6 +9,8 @@ export async function POST(req: Request) {
   try {
     const auth = await requireAuthenticatedSession(req, { requireCsrf: true });
     if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'auth_google_select_resources_post', auth.user.id);
+  if (limited) return limited;
     if (auth.user.roleCode !== 'ADMIN' && auth.user.roleCode !== 'MKT_LEAD') {
       return jsonError(
         'FORBIDDEN',

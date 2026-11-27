@@ -392,7 +392,7 @@ export function EnterpriseGovernancePanel() {
               Chưa có bản sao lưu nào trong thư mục dự phòng. Bạn có thể bấm &ldquo;Tạo bản sao lưu&rdquo; ở tab Lưu trữ &amp; Sao lưu.
             </div>
           ) : (
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="border border-slate-200 rounded-xl overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="bg-slate-100 text-slate-700">
                   <tr>
@@ -479,7 +479,7 @@ export function EnterpriseGovernancePanel() {
           </div>
         </div>
 
-        <div className="border border-slate-200 rounded-xl overflow-hidden max-h-[520px] overflow-y-auto">
+        <div className="border border-slate-200 rounded-xl max-h-[520px] overflow-x-auto overflow-y-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead className="bg-slate-100 text-slate-700 sticky top-0 z-10">
               <tr>
