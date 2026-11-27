@@ -109,11 +109,11 @@ export async function GET(request: Request) {
   }
 
   try {
-    const keywords: any[] = await prisma.seoKeyword.findMany({
+    const keywords = await prisma.seoKeyword.findMany({
       orderBy: { cachedSearchVolume: 'desc' },
     });
 
-    const campaigns: any[] = await prisma.campaign.findMany({
+    const campaigns = await prisma.campaign.findMany({
       where: {
         NOT: [
           { accountExternalId: { startsWith: 'GA4-' } },
@@ -128,7 +128,7 @@ export async function GET(request: Request) {
       orderBy: { id: 'asc' },
     });
 
-    const dailyMetrics: any[] = await prisma.platformDailyMetric.findMany({
+    const dailyMetrics = await prisma.platformDailyMetric.findMany({
       where: {
         platform: { in: ['google_ads', 'facebook', 'facebook_ads', 'search_console'] },
         NOT: [
@@ -138,7 +138,7 @@ export async function GET(request: Request) {
       },
     });
 
-    const articles: any[] = await prisma.seoArticle.findMany({
+    const articles = await prisma.seoArticle.findMany({
       include: {
         keyword: true,
         createdBy: { select: { fullName: true } },
@@ -148,30 +148,30 @@ export async function GET(request: Request) {
 
     const dateStamp = new Date().toISOString().slice(0, 10);
 
-    const campaignRows = (campaigns || []).map((c: any, idx: number) => {
+    const campaignRows = (campaigns || []).map((c, idx) => {
       const campMetrics = (dailyMetrics || []).filter(
-        (m: any) =>
+        (m) =>
           m.grain === 'campaign' &&
           (m.campaignId === c.id || m.campaignExternalId === c.campaignCode)
       );
-      const impressions = campMetrics.reduce((s: number, m: any) => s + (m.impressions || 0), 0);
-      const clicks = campMetrics.reduce((s: number, m: any) => s + (m.clicks || 0), 0);
+      const impressions = campMetrics.reduce((s, m) => s + (m.impressions || 0), 0);
+      const clicks = campMetrics.reduce((s, m) => s + (m.clicks || 0), 0);
       const spendVnd = Number(
-        campMetrics.reduce((s: bigint, m: any) => s + BigInt(m.spendMicros || 0), 0n) / 1_000_000n
+        campMetrics.reduce((s, m) => s + BigInt(m.spendMicros || 0), 0n) / 1_000_000n
       );
       const platformConversions = campMetrics.reduce(
-        (s: number, m: any) => s + Number(BigInt(m.conversionsMicros || 0) / 1_000_000n),
+        (s, m) => s + Number(BigInt(m.conversionsMicros || 0) / 1_000_000n),
         0
       );
       const dailyBudgetVnd = c.dailyBudgetMicros ? Number(BigInt(c.dailyBudgetMicros) / 1_000_000n) : 0;
 
       const campLeads = Array.isArray(c.trackings)
-        ? c.trackings.map((t: any) => t.lead).filter(Boolean)
+        ? c.trackings.map((t) => t.lead).filter(Boolean)
         : [];
       const crmLeadsL2 = campLeads.filter(isL2Valid).length;
       const crmLeadsL3 = campLeads.filter(isL3Effective).length;
       const wonCount = campLeads.filter(
-        (l: any) => isL3Effective(l) && l.pipelineStatus === 'won'
+        (l) => isL3Effective(l) && l.pipelineStatus === 'won'
       ).length;
 
       const ctrRatio = impressions > 0 ? Number((clicks / impressions).toFixed(4)) : 0;
