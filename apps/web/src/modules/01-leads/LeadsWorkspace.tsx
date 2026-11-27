@@ -371,7 +371,6 @@ export function LeadsWorkspace() {
   const [editingAttachmentReplaceFile, setEditingAttachmentReplaceFile] = useState<File | null>(null);
   const [bypassPriceCheckConfirmed, setBypassPriceCheckConfirmed] = useState<boolean>(false);
   const [isLeadsPolling, setIsLeadsPolling] = useState<boolean>(false);
-  const [lastLeadsPolledAt, setLastLeadsPolledAt] = useState<Date>(new Date());
 
   const fetchLeads = useCallback(async (forceFresh = false) => {
     abortControllerRef.current?.abort();
@@ -432,7 +431,6 @@ export function LeadsWorkspace() {
           if (typeof fresh.isReceivingLeads === 'boolean') {
             setIsReceivingLeads(fresh.isReceivingLeads);
           }
-          setLastLeadsPolledAt(new Date());
         },
       });
 
@@ -447,7 +445,6 @@ export function LeadsWorkspace() {
       if (typeof data.isReceivingLeads === 'boolean') {
         setIsReceivingLeads(data.isReceivingLeads);
       }
-      setLastLeadsPolledAt(new Date());
     } catch (err) {
       if (seq !== fetchSeqRef.current || controller.signal.aborted) return;
       if (err instanceof Error && err.name === 'AbortError') return;

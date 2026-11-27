@@ -97,6 +97,7 @@ const {
   CreatePrivateQuoteVersionSchema,
   containsMonetaryAmountText,
 } = require('@toantrung/contracts/01-leads');
+const { isL3Effective, getL3PrismaWhere } = require('@toantrung/contracts');
 
 function makeActor(id, roleCode) {
   return {
@@ -284,4 +285,62 @@ test('M01-12: CreateManualLeadSchema validates channel, phone, email, and produc
     email: 'not-an-email',
   });
   assert.equal(badEmail.success, false);
+});
+
+test('M01-13: isL3Effective & getL3PrismaWhere keep pending_confirm spam in L3 while excluding confirmed/auto/repeat', () => {
+  assert.equal(
+    isL3Effective({
+      isSpam: false,
+      spamAdsExclusionStatus: 'none',
+      tracking: { isRepeatLead: false },
+    }),
+    true,
+  );
+  assert.equal(
+    isL3Effective({
+      isSpam: true,
+      spamAdsExclusionStatus: 'pending_confirm',
+      tracking: { isRepeatLead: false },
+    }),
+    true,
+  );
+  assert.equal(
+    isL3Effective({
+      isSpam: true,
+      spamAdsExclusionStatus: 'pending_confirm',
+      tracking: { isRepeatLead: true },
+    }),
+    false,
+  );
+  assert.equal(
+    isL3Effective({
+      isSpam: true,
+      spamAdsExclusionStatus: 'auto_excluded',
+      tracking: { isRepeatLead: false },
+    }),
+    false,
+  );
+  assert.equal(
+    isL3Effective({
+      isSpam: true,
+      spamAdsExclusionStatus: 'confirmed_excluded',
+      tracking: { isRepeatLead: false },
+    }),
+    false,
+  );
+  assert.equal(
+    isL3Effective({
+      isSpam: true,
+      spamAdsExclusionStatus: 'none',
+      tracking: { isRepeatLead: false },
+    }),
+    false,
+  );
+
+  const where = getL3PrismaWhere();
+  assert.deepEqual(where.spamAdsExclusionStatus, {
+    notIn: ['auto_excluded', 'confirmed_excluded'],
+  });
+  assert.equal(Array.isArray(where.AND), true);
+  assert.equal(where.AND.length, 2);
 });

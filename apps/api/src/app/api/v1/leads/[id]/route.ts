@@ -1,12 +1,13 @@
 import { ConcurrencyConflictError, prisma } from '@toantrung/database';
 import {
+  containsMonetaryAmountText,
   CreatePrivateQuoteVersionSchema,
   MarkLeadSpamSchema,
   ReassignLeadSchema,
   TransitionPipelineSchema,
   UpdateLeadDetailsSchema,
 } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { bumpDomainRevisions } from '../../../../../core/cache/server-data-cache';
 import {
   requirePermissionSession,
@@ -38,6 +39,8 @@ export async function PATCH(
     if (action === 'reassign_sales') {
       const auth = await requirePermissionSession(req, 'LEAD_REASSIGN');
       if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'leads_id__patch', auth.user.id);
+  if (limited) return limited;
 
       const parsed = ReassignLeadSchema.safeParse(raw);
       if (!parsed.success) {
@@ -132,6 +135,13 @@ export async function PATCH(
       if (!note) {
         return jsonError('VALIDATION_ERROR', 'Nội dung ghi chú không được để trống.', 400);
       }
+      if (containsMonetaryAmountText(note)) {
+        return jsonError(
+          'MONETARY_TEXT_FORBIDDEN',
+          'Không nhập số tiền, đơn giá hay giá trị báo giá vào ghi chú hệ thống. Chỉ ghi thông tin kỹ thuật và tiến độ.',
+          400,
+        );
+      }
       const existing = await prisma.lead.findUnique({ where: { id: leadId } });
       if (!existing) {
         return jsonError('NOT_FOUND', 'Không tìm thấy hồ sơ Lead.', 404);
@@ -179,7 +189,7 @@ export async function PATCH(
         },
         select: { id: true, createdAt: true },
       });
-      if (recentNudge && raw.skipCooldown !== true) {
+      if (recentNudge) {
         return jsonError(
           'NUDGE_COOLDOWN',
           'Bạn vừa gửi nhắc nhẹ hồ sơ này dưới 30 phút trước. Vui lòng chờ đồng nghiệp phản hồi.',
@@ -187,8 +197,15 @@ export async function PATCH(
         );
       }
 
-      const reminderLabel = String(raw.reminderLabel || 'Nhắc xử lý hồ sơ Lead').trim();
-      const customMessage = String(raw.message || '').trim();
+      const reminderLabel = String(raw.reminderLabel || 'Nhắc xử lý hồ sơ Lead').trim().slice(0, 160);
+      const customMessage = String(raw.message || '').trim().slice(0, 1000);
+      if (containsMonetaryAmountText(reminderLabel) || containsMonetaryAmountText(customMessage)) {
+        return jsonError(
+          'MONETARY_TEXT_FORBIDDEN',
+          'Không nhập số tiền, đơn giá hay giá trị báo giá vào ghi chú nhắc việc.',
+          400,
+        );
+      }
       const noteText = customMessage
         ? `[Nhắc việc tự động · ${reminderLabel}] ${customMessage}`
         : `[Nhắc việc tự động · ${reminderLabel}] ${auth.user.fullName} đã gửi thông báo nhắc xử lý nhanh hồ sơ ${existing.leadCode}.`;
@@ -232,6 +249,13 @@ export async function PATCH(
       const noteContent = String(
         raw.noteContent || 'Đã liên hệ chăm sóc & cập nhật tiến độ theo nhắc việc tự động.',
       ).trim();
+      if (containsMonetaryAmountText(noteContent)) {
+        return jsonError(
+          'MONETARY_TEXT_FORBIDDEN',
+          'Không nhập số tiền, đơn giá hay giá trị báo giá vào ghi chú xử lý nhắc việc.',
+          400,
+        );
+      }
 
       await prisma.$transaction(async (tx) => {
         if (ackType === 'quote_responded') {
