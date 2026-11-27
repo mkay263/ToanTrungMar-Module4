@@ -1,11 +1,13 @@
-import { MarkNotificationReadSchema } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../core/http';
+import { MarkNotificationReadSchema, type RoleCode } from '@toantrung/contracts';
+import { enforceMutationRateLimit, jsonError, jsonSuccess } from '../../../../core/http';
 import { requireAuthenticatedSession } from '../../../../core/permissions';
 import {
   createDispatchNotification,
   listUserNotifications,
   markNotificationsRead,
 } from '../../../../core/notifications/service';
+
+const BROADCAST_DISPATCH_ROLES: readonly RoleCode[] = ['ADMIN', 'BOD', 'MKT_LEAD', 'SALES_LEAD'];
 
 export async function GET(req: Request) {
   const auth = await requireAuthenticatedSession(req, { requireCsrf: false });
@@ -27,6 +29,17 @@ export async function POST(req: Request) {
   const auth = await requireAuthenticatedSession(req);
   if (!auth.ok) return auth.response;
 
+  const limited = enforceMutationRateLimit(req, 'notifications_post', auth.user.id);
+  if (limited) return limited;
+
+  if (!BROADCAST_DISPATCH_ROLES.includes(auth.user.roleCode)) {
+    return jsonError(
+      'FORBIDDEN_PERMISSION',
+      'Chỉ Quản trị viên, Ban Giám đốc hoặc Trưởng nhóm (MKT_LEAD/SALES_LEAD) mới có quyền phát hành thông báo phòng ban.',
+      403,
+    );
+  }
+
   const body = (await req.json().catch(() => ({}))) as {
     title?: string;
     summary?: string;
@@ -37,16 +50,28 @@ export async function POST(req: Request) {
     targetDepartments?: string[];
   };
 
+  const title = String(body.title || 'Báo cáo mới đã được phát hành').trim().slice(0, 200);
+  const summary = String(
+    body.summary || 'Báo cáo mới đã được gửi thành công đến Phòng ban / Toàn hệ thống.',
+  )
+    .trim()
+    .slice(0, 600);
+  const category = String(body.category || 'Báo cáo & Điều hành').trim().slice(0, 80);
+  const actionLabel = String(body.actionLabel || 'Xem báo cáo').trim().slice(0, 80);
+  const actionUrl = String(body.actionUrl || '/reports').trim().slice(0, 300);
+  const contentHtml =
+    typeof body.contentHtml === 'string' ? body.contentHtml.slice(0, 100_000) : undefined;
+
   const result = await createDispatchNotification(auth.user.id, auth.user.roleCode, {
-    title: body.title || 'Báo cáo mới đã được phát hành',
-    summary:
-      body.summary ||
-      'Báo cáo mới đã được gửi thành công đến Phòng ban / Toàn hệ thống.',
-    category: body.category || 'Báo cáo & Điều hành',
-    actionLabel: body.actionLabel || 'Xem báo cáo',
-    actionUrl: body.actionUrl || '/reports',
-    contentHtml: body.contentHtml,
-    targetDepartments: body.targetDepartments,
+    title,
+    summary,
+    category,
+    actionLabel,
+    actionUrl,
+    contentHtml,
+    targetDepartments: Array.isArray(body.targetDepartments)
+      ? body.targetDepartments.slice(0, 10)
+      : undefined,
     authorName: auth.user.fullName,
     authorRole: auth.user.roleName,
   });
@@ -57,6 +82,8 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   const auth = await requireAuthenticatedSession(req);
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'notifications_patch', auth.user.id);
+  if (limited) return limited;
 
   let body: unknown;
   try {
