@@ -174,4 +174,54 @@ test('R01–R06: Đối chứng tự động toàn bộ 6 hạng mục rà soát
   assert.ok(!assetsHubUiCode.includes('→ Doanh thu'), 'Phải ẩn Doanh thu khi Q08 chưa chốt');
 });
 
+test('R04-CI: audit-handover-files.js honors STORAGE_ROOT when storage_independent_v2 is absent (clean CI seed)', (t) => {
+  const os = require('node:os');
+  const { execFileSync } = require('node:child_process');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'toantrung-r04-ci-'));
+  const tmpDb = path.join(tmpDir, 'ci_fresh.db');
+  const tmpStorage = path.join(tmpDir, 'storage');
+  const tmpOut = path.join(tmpDir, 'artifacts');
+  const tmpDbUrl = `file:${tmpDb.replace(/\\/g, '/')}`;
+
+  t.after(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  // Push fresh SQLite schema & run demo seed exactly like GitHub Actions CI
+  const prismaCli = path.join(REPO_ROOT, 'node_modules/prisma/build/index.js');
+  execFileSync(process.execPath, [prismaCli, 'db', 'push', '--schema=prisma', '--skip-generate'], {
+    cwd: path.join(REPO_ROOT, 'packages/database'),
+    env: { ...process.env, DATABASE_URL: tmpDbUrl },
+    stdio: 'pipe',
+  });
+  execFileSync(process.execPath, [path.join(REPO_ROOT, 'packages/database/scripts/seed.js'), '--demo'], {
+    cwd: REPO_ROOT,
+    env: {
+      ...process.env,
+      DATABASE_URL: tmpDbUrl,
+      STORAGE_ROOT: tmpStorage,
+      SEED_MODE: 'demo',
+    },
+    stdio: 'pipe',
+  });
+
+  execFileSync(process.execPath, [path.join(REPO_ROOT, 'scripts/audit-handover-files.js')], {
+    cwd: REPO_ROOT,
+    env: {
+      ...process.env,
+      AUDIT_SQLITE_PATH: tmpDb,
+      STORAGE_ROOT: tmpStorage,
+      AUDIT_OUT_DIR: tmpOut,
+    },
+    stdio: 'pipe',
+  });
+
+  const ciManifestPath = path.join(tmpOut, 'file-handover-manifest.json');
+  assert.ok(fs.existsSync(ciManifestPath), 'CI manifest phải được tạo ra');
+  const ciManifest = JSON.parse(fs.readFileSync(ciManifestPath, 'utf8'));
+  assert.equal(ciManifest.brokenDbLinksCount, 0, `Không được có brokenDbLinks khi dùng STORAGE_ROOT (got: ${JSON.stringify(ciManifest.brokenDbLinks)})`);
+  assert.equal(ciManifest.restoreTrialVerification.allChecksumMatched, true);
+  assert.ok(ciManifest.summaryCounts.REFERENCED_IN_DB >= 4, 'Phải đối soát đủ các tệp demo được seed vào STORAGE_ROOT');
+});
+
 
