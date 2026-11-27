@@ -54,6 +54,20 @@ jobs:
             echo "✅ $test_file passed"
           done
 
+      - name: Run Module Unit Test Suites (M01 - M05)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for test_file in apps/api/src/modules/*/__tests__/*.test.js; do
+            echo "::group::Running $test_file"
+            node --test --test-reporter spec "$test_file"
+            echo "::endgroup::"
+            echo "✅ $test_file passed"
+          done
+
+      - name: Run ESLint across all 4 workspaces
+        run: npm run lint
+
       - name: Run TypeScript typecheck across all 4 workspaces
         run: npm run typecheck
 
