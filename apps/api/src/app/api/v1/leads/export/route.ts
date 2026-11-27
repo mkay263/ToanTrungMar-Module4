@@ -1,7 +1,7 @@
 import zlib from 'node:zlib';
 import { prisma } from '@toantrung/database';
 import { bumpDomainRevisions } from '../../../../../core/cache/server-data-cache';
-import { jsonError, jsonSuccess } from '../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { requirePermissionSession } from '../../../../../core/permissions';
 import { buildStandardXlsxBuffer } from '../../../../../core/export/xlsx-builder';
 import {
@@ -11,6 +11,7 @@ import {
 } from '../../../../../modules/01-leads/service';
 import {
   CONTACT_CHANNEL_LABELS,
+  containsMonetaryAmountText,
   HCM_DISTRICTS,
   PIPELINE_STATUS_LABELS,
   VIETNAM_PROVINCES,
@@ -511,6 +512,7 @@ export async function GET(request: Request) {
 
     const dateStamp = new Date().toISOString().slice(0, 10);
 
+    const validLeadsCount = leads.filter((l) => l.spamStatus === 'NONE').length;
     const workingCount = leads.filter(
       (l) => l.pipelineStatus === 'new_lead' || l.pipelineStatus === 'quoting',
     ).length;
@@ -661,14 +663,19 @@ export async function GET(request: Request) {
                 : (PIPELINE_STATUS_LABELS as Record<string, string>)[l.pipelineStatus] ||
                 l.pipelineStatus,
             duplicateBadge: classifyDuplicateForExport(l),
-            noteOrReason: isAnonymized
-              ? l.lostReason || (l.spamStatus !== 'NONE' ? 'Đã loại trừ spam' : '—')
-              : l.lostReason ||
-              l.reopenReason ||
-              l.spamReason ||
-              l.customProductNote ||
-              l.initialNote ||
-              '—',
+            noteOrReason: (() => {
+              const rawNote = isAnonymized
+                ? l.lostReason || (l.spamStatus !== 'NONE' ? 'Đã loại trừ spam' : '—')
+                : l.lostReason ||
+                  l.reopenReason ||
+                  l.spamReason ||
+                  l.customProductNote ||
+                  l.initialNote ||
+                  '—';
+              return containsMonetaryAmountText(rawNote)
+                ? '[Nội dung có số tiền đã được ẩn theo quy định không công khai giá]'
+                : rawNote;
+            })(),
             salesName: l.assignedSalesName || 'Chưa phân bổ',
           };
         }),
@@ -688,7 +695,7 @@ export async function GET(request: Request) {
           productTags: '—',
           status: `Won: ${wonCount} | Lost: ${lostCount}`,
           duplicateBadge: '—',
-          noteOrReason: `Win rate: ${leads.length > 0 ? ((wonCount / leads.length) * 100).toFixed(1) : '0.0'}%`,
+          noteOrReason: `Win rate: ${validLeadsCount > 0 ? ((wonCount / validLeadsCount) * 100).toFixed(1) : '0.0'}%`,
           salesName: '—',
         },
         footerNotes: [
@@ -733,6 +740,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requirePermissionSession(request, 'LEAD_CREATE');
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(request, 'leads_export_post', auth.user.id);
+  if (limited) return limited;
 
   try {
     const contentType = request.headers.get('content-type') || '';
@@ -745,8 +754,24 @@ export async function POST(request: Request) {
 
       let grid: string[][] = [];
       if (file && typeof file === 'object' && 'arrayBuffer' in file) {
+        const blobSize = 'size' in file ? Number((file as Blob).size || 0) : 0;
+        const MAX_LEAD_IMPORT_BYTES = 10 * 1024 * 1024;
+        if (blobSize > MAX_LEAD_IMPORT_BYTES) {
+          return jsonError(
+            'FILE_TOO_LARGE',
+            'Dung lượng tệp nhập Lead không được vượt quá 10 MB.',
+            413,
+          );
+        }
         const arrayBuf = await (file as Blob).arrayBuffer();
         const buf = Buffer.from(arrayBuf);
+        if (buf.length > MAX_LEAD_IMPORT_BYTES) {
+          return jsonError(
+            'FILE_TOO_LARGE',
+            'Dung lượng tệp nhập Lead không được vượt quá 10 MB.',
+            413,
+          );
+        }
         const fileName = ((file as File).name || '').toLowerCase();
 
         // Check PKZip signature (0x04034b50) for .xlsx
@@ -784,7 +809,6 @@ export async function POST(request: Request) {
       where: { isActive: true },
       orderBy: { id: 'asc' },
     });
-    const defaultProductId = activeProducts[0]?.id || 1;
 
     const mapSourceToChannel = (src: string): 'hotline' | 'zalo' | 'email' | 'form_web' => {
       const lower = (src || '').toLowerCase();
@@ -809,9 +833,9 @@ export async function POST(request: Request) {
           continue;
         }
 
-        // Match products by name or default to first product
+        // Match products by name; leave empty when Excel productsText is blank or unmatched
         const matchedProductIds: number[] = [];
-        if (row.productsText) {
+        if (row.productsText && row.productsText.trim()) {
           const parts = row.productsText
             .split(/[,;|]/)
             .map((s) => s.trim().toLowerCase())
@@ -823,33 +847,36 @@ export async function POST(request: Request) {
             }
           }
         }
-        if (matchedProductIds.length === 0) {
-          matchedProductIds.push(defaultProductId);
-        }
 
-        // Parse region (TP.HCM vs Tỉnh thành khác)
+        // Parse region (TP.HCM vs Tỉnh thành khác); leave null when empty
         const regionText = (row.region || '').trim();
-        const isHcm =
-          !regionText ||
-          regionText.toLowerCase().includes('hcm') ||
-          regionText.toLowerCase().includes('hồ chí minh') ||
-          regionText.toLowerCase().includes('thủ đức') ||
-          regionText.toLowerCase().includes('quận');
+        let areaType: 'hcm' | 'other_province' | null = null;
+        let hcmDistrict: string | null = null;
+        let province: string | null = null;
 
-        let hcmDistrict: string | null = HCM_DISTRICTS[0];
-        let province: string | null = 'TP. Hồ Chí Minh';
+        if (regionText) {
+          const lowerRegion = regionText.toLowerCase();
+          const isHcm =
+            lowerRegion.includes('hcm') ||
+            lowerRegion.includes('hồ chí minh') ||
+            lowerRegion.includes('thủ đức') ||
+            lowerRegion.includes('quận');
 
-        if (isHcm) {
-          const matchedDist = HCM_DISTRICTS.find((d) =>
-            regionText.toLowerCase().includes(d.toLowerCase()),
-          );
-          hcmDistrict = matchedDist || HCM_DISTRICTS[0];
-        } else {
-          hcmDistrict = null;
-          const matchedProv = VIETNAM_PROVINCES.find((p) =>
-            regionText.toLowerCase().includes(p.toLowerCase()),
-          );
-          province = matchedProv || regionText || VIETNAM_PROVINCES[0];
+          if (isHcm) {
+            areaType = 'hcm';
+            province = 'TP. Hồ Chí Minh';
+            const matchedDist = HCM_DISTRICTS.find((d) =>
+              lowerRegion.includes(d.toLowerCase()),
+            );
+            hcmDistrict = matchedDist || null;
+          } else {
+            areaType = 'other_province';
+            hcmDistrict = null;
+            const matchedProv = VIETNAM_PROVINCES.find((p) =>
+              lowerRegion.includes(p.toLowerCase()),
+            );
+            province = matchedProv || regionText;
+          }
         }
 
         const created = await createManualLead(auth.user, {
@@ -860,7 +887,7 @@ export async function POST(request: Request) {
           projectName: row.projectName || null,
           email: row.email && row.email.includes('@') ? row.email : null,
           selfReportedSource: row.source || 'Nhập Excel',
-          areaType: isHcm ? 'hcm' : 'other_province',
+          areaType,
           hcmDistrict,
           province,
           installationAddress: row.address || null,

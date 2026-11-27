@@ -3,7 +3,7 @@ import {
   UpdateProductCatalogItemSchema,
   hasBaPermission,
 } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { requirePermissionSession } from '../../../../../core/permissions';
 import {
   createProductCatalogItem,
@@ -33,6 +33,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requirePermissionSession(req, 'SYSTEM_USER_ADMIN');
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'leads_products_post', auth.user.id);
+  if (limited) return limited;
 
   try {
     const raw = await req.json();
@@ -58,6 +60,8 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   const auth = await requirePermissionSession(req, 'SYSTEM_USER_ADMIN');
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'leads_products_patch', auth.user.id);
+  if (limited) return limited;
 
   try {
     const raw = await req.json();

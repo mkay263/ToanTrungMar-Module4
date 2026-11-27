@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@toantrung/database';
 import { hasBaPermission } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../../core/http';
 import { bumpDomainRevisions } from '../../../../../../core/cache/server-data-cache';
 import { requirePermissionSession } from '../../../../../../core/permissions';
 import { readPrivateBusinessFile } from '../../../../../../core/storage/private-files.service';
@@ -139,6 +139,8 @@ export async function POST(
 ) {
   const auth = await requirePermissionSession(req, 'ATTACHMENT_UPLOAD_VIEW');
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'leads_id_attachments_post', auth.user.id);
+  if (limited) return limited;
 
   if (shouldAnonymizeLeadForRole(auth.user.roleCode)) {
     return jsonError(
@@ -195,6 +197,13 @@ export async function POST(
 
       if (incomingFiles.length === 0) {
         return jsonError('FILE_REQUIRED', 'Vui lòng chọn ít nhất 1 tệp đính kèm.', 400);
+      }
+      if (incomingFiles.length > 10) {
+        return jsonError(
+          'TOO_MANY_FILES',
+          'Mỗi lần tải lên tối đa 10 tệp đính kèm để đảm bảo an toàn bộ nhớ máy chủ.',
+          400,
+        );
       }
 
       const uploadedList = [];

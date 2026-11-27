@@ -495,7 +495,7 @@ export async function listLeadsForUser(
           take: 100,
         }),
         prisma.systemSetting
-          .findUnique({ where: { key: 'gmail_lead_sync_config_v1' } })
+          .findUnique({ where: { key: 'gmail_lead_sync_config' } })
           .catch(() => null),
       ]);
       return { rows, totalCount, products, salesOptions, alertRows, gmailCfgRow };
@@ -751,7 +751,14 @@ export async function listLeadsForUser(
       spamStatus,
       spamReason: r.spamReason,
       slaStatus,
-      initialNote: isAnonymized ? null : r.activities[r.activities.length - 1]?.note || null,
+      initialNote: (() => {
+        if (isAnonymized) return null;
+        const rawInitialNote = r.activities[r.activities.length - 1]?.note || null;
+        if (!rawInitialNote) return null;
+        return containsMonetaryAmountText(rawInitialNote)
+          ? '[Nội dung có số tiền đã được ẩn theo quy định không công khai giá]'
+          : rawInitialNote;
+      })(),
       createdByActorType:
         (r.createdByActorType.toUpperCase() as 'USER' | 'WEBHOOK' | 'SYSTEM') || 'USER',
       createdByName: r.createdBy?.fullName || r.createdByActorRef || 'Hệ thống Webhook',
@@ -903,8 +910,82 @@ export async function exportAllLeadsForUser(
   return { leads: allLeads, totalCount };
 }
 
-export async function createManualLead(actor: SessionUserDto, input: CreateManualLeadDto) {
+const MONETARY_NOTE_FORBIDDEN_MSG =
+  'Không nhập số tiền, đơn giá hay giá trị báo giá vào ghi chú hệ thống. Chỉ ghi thông tin kỹ thuật và tiến độ.';
+
+const MANUAL_LEAD_DEDUP_WINDOW_MS = 10_000;
+const MANUAL_LEAD_IDEM_KEY_WINDOW_MS = 60_000;
+
+interface ManualLeadDedupEntry {
+  expiresAt: number;
+  promise: Promise<{ id: number; leadCode: string; [key: string]: unknown }>;
+}
+
+const globalForManualLeadDedup = globalThis as unknown as {
+  __toantrungManualLeadDedupMap?: Map<string, ManualLeadDedupEntry>;
+};
+
+function getManualLeadDedupMap(): Map<string, ManualLeadDedupEntry> {
+  if (!globalForManualLeadDedup.__toantrungManualLeadDedupMap) {
+    globalForManualLeadDedup.__toantrungManualLeadDedupMap = new Map();
+  }
+  const map = globalForManualLeadDedup.__toantrungManualLeadDedupMap;
+  if (map.size > 500) {
+    const now = Date.now();
+    for (const [k, v] of map.entries()) {
+      if (v.expiresAt <= now) map.delete(k);
+    }
+  }
+  return map;
+}
+
+export async function createManualLead(
+  actor: SessionUserDto,
+  input: CreateManualLeadDto,
+  options?: { idempotencyKey?: string | null },
+) {
+  if (containsMonetaryAmountText(input.initialNote)) {
+    throw new Error(MONETARY_NOTE_FORBIDDEN_MSG);
+  }
+
   const { normalizedPhone, isUnstandardized } = normalizeVietnamPhone(input.phone);
+  const rawIdemKey = options?.idempotencyKey?.trim();
+  const dedupKey = rawIdemKey
+    ? `idem:${actor.id}:${rawIdemKey}`
+    : normalizedPhone && normalizedPhone !== 'Chưa có SĐT'
+      ? `phone:${actor.id}:${normalizedPhone}`
+      : null;
+  const dedupTtlMs = rawIdemKey ? MANUAL_LEAD_IDEM_KEY_WINDOW_MS : MANUAL_LEAD_DEDUP_WINDOW_MS;
+
+  if (dedupKey) {
+    const dedupMap = getManualLeadDedupMap();
+    const existingEntry = dedupMap.get(dedupKey);
+    if (existingEntry && existingEntry.expiresAt > Date.now()) {
+      return existingEntry.promise as ReturnType<typeof createManualLeadInternal>;
+    }
+    const pendingPromise = createManualLeadInternal(actor, input, normalizedPhone, isUnstandardized);
+    dedupMap.set(dedupKey, {
+      expiresAt: Date.now() + dedupTtlMs,
+      promise: pendingPromise as Promise<{ id: number; leadCode: string; [key: string]: unknown }>,
+    });
+    pendingPromise.catch(() => {
+      const current = dedupMap.get(dedupKey);
+      if (current?.promise === pendingPromise) {
+        dedupMap.delete(dedupKey);
+      }
+    });
+    return pendingPromise;
+  }
+
+  return createManualLeadInternal(actor, input, normalizedPhone, isUnstandardized);
+}
+
+async function createManualLeadInternal(
+  actor: SessionUserDto,
+  input: CreateManualLeadDto,
+  normalizedPhone: string,
+  isUnstandardized: boolean,
+) {
   const dupCheck = await inspectDuplicateAndPriceCheck({
     phone: normalizedPhone,
     email: input.email,
@@ -1099,6 +1180,9 @@ export async function updateLeadInformation(
   leadId: number,
   input: UpdateLeadDetailsDto,
 ) {
+  if (containsMonetaryAmountText(input.note)) {
+    throw new Error(MONETARY_NOTE_FORBIDDEN_MSG);
+  }
   const existing = await prisma.lead.findUnique({ where: { id: leadId } });
   if (!existing) throw new Error('Không tìm thấy hồ sơ Lead.');
   assertLeadMutationScope(actor, existing);
@@ -1215,6 +1299,9 @@ export async function transitionLeadPipeline(
   leadId: number,
   input: TransitionPipelineDto,
 ) {
+  if (containsMonetaryAmountText(input.noteContent)) {
+    throw new Error(MONETARY_NOTE_FORBIDDEN_MSG);
+  }
   const existing = await prisma.lead.findUnique({ where: { id: leadId } });
   if (!existing) throw new Error('Không tìm thấy hồ sơ Lead.');
   assertLeadMutationScope(actor, existing);
@@ -1392,6 +1479,9 @@ export async function markLeadSpam(
   leadId: number,
   input: MarkLeadSpamDto,
 ) {
+  if (containsMonetaryAmountText(input.noteContent)) {
+    throw new Error(MONETARY_NOTE_FORBIDDEN_MSG);
+  }
   const existing = await prisma.lead.findUnique({ where: { id: leadId } });
   if (!existing) throw new Error('Không tìm thấy hồ sơ Lead.');
   assertLeadMutationScope(actor, existing);

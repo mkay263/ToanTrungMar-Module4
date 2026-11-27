@@ -124,7 +124,9 @@ export async function POST(req: Request) {
       );
     }
 
-    const created = await createManualLead(auth.user, parsed.data);
+    const idempotencyKey =
+      req.headers.get('idempotency-key') || req.headers.get('x-idempotency-key') || undefined;
+    const created = await createManualLead(auth.user, parsed.data, { idempotencyKey });
     bumpDomainRevisions(['leads', 'reports', 'tracking', 'ads', 'notifications'], 'create_manual_lead');
     return jsonSuccess({ id: created.id, leadCode: created.leadCode }, 201);
   } catch (err) {

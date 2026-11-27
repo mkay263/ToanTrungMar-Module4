@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@toantrung/database';
-import { CreatePriceCheckAlertSchema } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../core/http';
+import { CreatePriceCheckAlertSchema, hasBaPermission } from '@toantrung/contracts';
+import { enforceMutationRateLimit, jsonError, jsonSuccess } from '../../../../../core/http';
 import { bumpDomainRevisions } from '../../../../../core/cache/server-data-cache';
 import { requirePermissionSession } from '../../../../../core/permissions';
 import { readPrivateBusinessFile } from '../../../../../core/storage/private-files.service';
@@ -29,10 +29,44 @@ export async function GET(req: Request) {
     }
     const alert = await prisma.priceCheckAlert.findUnique({
       where: { id: downloadAlertId },
+      include: {
+        lead: {
+          select: { id: true, assignedSalesId: true, createdByUserId: true },
+        },
+      },
     });
-    if (!alert || !alert.chatScreenshotUrl) {
+    if (!alert || !alert.chatScreenshotUrl || !alert.lead) {
       return jsonError('NOT_FOUND', 'Không tìm thấy ảnh minh chứng cảnh báo dò giá.', 404);
     }
+
+    // Horizontal RBAC / IDOR enforcement matching leads/attachments/[attachmentId]
+    const hasViewAll = hasBaPermission(auth.user.roleCode, 'LEAD_VIEW_ALL');
+    if (!hasViewAll) {
+      if (auth.user.roleCode === 'DESIGNER') {
+        const hasDesignReq = await prisma.designRequest.count({
+          where: { leadId: alert.lead.id },
+        });
+        if (hasDesignReq === 0) {
+          return jsonError(
+            'FORBIDDEN_SCOPE',
+            'Thiết kế chỉ được xem tài liệu của Lead có yêu cầu thiết kế.',
+            403,
+          );
+        }
+      } else {
+        const isOwner =
+          alert.lead.assignedSalesId === auth.user.id ||
+          alert.lead.createdByUserId === auth.user.id;
+        if (!isOwner) {
+          return jsonError(
+            'FORBIDDEN_SCOPE',
+            'Bạn không có quyền tải ảnh minh chứng cảnh báo dò giá của Lead thuộc Sales khác.',
+            403,
+          );
+        }
+      }
+    }
+
     const fileData = readPrivateBusinessFile(alert.chatScreenshotUrl);
     if (!fileData) {
       return jsonError('FILE_MISSING', 'Tệp ảnh minh chứng không tồn tại.', 404);
@@ -41,6 +75,8 @@ export async function GET(req: Request) {
       status: 200,
       headers: {
         'Content-Type': fileData.mimeType,
+        'Content-Disposition': `attachment; filename="price-alert-${alert.id}.png"`,
+        'Content-Security-Policy': "default-src 'none'; sandbox",
         'X-Content-Type-Options': 'nosniff',
         'Cache-Control': 'private, no-store',
       },
@@ -53,6 +89,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requirePermissionSession(req, 'LEAD_UPDATE_PIPELINE');
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'leads_price_check_post', auth.user.id);
+  if (limited) return limited;
 
   try {
     const contentType = req.headers.get('content-type') || '';
