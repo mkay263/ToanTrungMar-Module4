@@ -8,6 +8,7 @@ import {
   GenerateLedScreenContentRequestSchema,
   LedQuickInstallRequestSchema,
   PreparePromptPreviewSchema,
+  QuadCoordinatesSchema,
   RegenerateDesignDraftSchema,
   UpdateDesignProjectSchema,
 } from '@toantrung/contracts';
@@ -273,12 +274,23 @@ export async function POST(
         if (!b64) {
           return jsonError('VALIDATION_ERROR', 'Dữ liệu ảnh bản ghép 3D không được để trống.', 400);
         }
+        const parsedQuad =
+          raw.placementQuad !== undefined && raw.placementQuad !== null
+            ? QuadCoordinatesSchema.safeParse(raw.placementQuad)
+            : null;
+        if (parsedQuad && !parsedQuad.success) {
+          return jsonError(
+            'VALIDATION_ERROR',
+            parsedQuad.error.issues[0]?.message || 'Tọa độ vùng đặt màn hình LED không hợp lệ.',
+            400
+          );
+        }
         const res = await saveCompositedDraftVersion(auth.user, requestId, {
           fileName: String(raw.fileName || `studio-composite-req-${requestId}.png`),
           mimeType: String(raw.mimeType || 'image/png'),
           buffer: Buffer.from(b64, 'base64'),
           note: raw.note ? String(raw.note) : undefined,
-          placementQuad: raw.placementQuad as any,
+          placementQuad: parsedQuad?.data,
         });
         return jsonSuccess(res, 201);
       }
