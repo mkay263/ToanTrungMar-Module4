@@ -1,9 +1,11 @@
 import { APP_CONFIG } from '../../../../../core/config';
-import { getClientIp, jsonError, jsonSuccess, safeSecretEquals } from '../../../../../core/http';
+import { getClientIp, jsonError, jsonSuccess, safeSecretEquals, enforceMutationRateLimit } from '../../../../../core/http';
 import { logoutByToken, resolveSessionFromToken } from '../../../../../core/auth/service';
 import { extractSessionTokenFromRequest } from '../../../../../core/permissions';
 
 export async function POST(req: Request) {
+  const limited = enforceMutationRateLimit(req, 'auth_logout_post', 'anon');
+  if (limited) return limited;
   const token = extractSessionTokenFromRequest(req);
   const resolved = await resolveSessionFromToken(token);
   if (resolved) {

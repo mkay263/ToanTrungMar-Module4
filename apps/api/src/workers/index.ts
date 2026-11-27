@@ -135,8 +135,8 @@ export async function runDailyGoogleLeadFormReconciliationJob(targetDateStr?: st
 }
 
 /**
- * 4. Đẩy bài SEO đến giờ hẹn mỗi 5 phút (UC05 Bước 7)
- * Tự động chuyển giữa LIVE_CMS (WordPress REST API Application Password) và SIMULATED_CMS.
+ * 4. Chốt bài SEO nội bộ đến giờ hẹn mỗi 5 phút (UC05 Bước 7)
+ * Chỉ chốt trạng thái nội bộ (INTERNAL_FINALIZED, publishedUrl: null), không tự động đăng lên WordPress.
  */
 export async function runScheduledSeoPublishJob() {
   const now = new Date();
@@ -150,13 +150,13 @@ export async function runScheduledSeoPublishJob() {
   let publishedCount = 0;
   for (const article of dueArticles) {
     try {
-      const cmsRes = await publishArticleViaWordPressAdapter(article);
+      const finalizeRes = await publishArticleViaWordPressAdapter(article);
       await prisma.seoArticle.update({
         where: { id: article.id },
         data: {
           status: 'published',
           publishedAt: now,
-          publishedUrl: cmsRes.publishedUrl,
+          publishedUrl: finalizeRes.publishedUrl,
           lastPublishError: null,
           publishAttemptCount: { increment: 1 },
           version: { increment: 1 },
@@ -168,7 +168,7 @@ export async function runScheduledSeoPublishJob() {
         where: { id: article.id },
         data: {
           lastPublishError:
-            err instanceof Error ? err.message : 'Lỗi kết nối CMS khi chạy tác vụ hẹn giờ.',
+            err instanceof Error ? err.message : 'Lỗi chốt bài nội bộ khi chạy tác vụ hẹn giờ.',
           publishAttemptCount: { increment: 1 },
         },
       });
@@ -179,7 +179,12 @@ export async function runScheduledSeoPublishJob() {
     bumpDomainRevisions(['seo_articles', 'ads', 'reports', 'notifications'], 'seo_scheduled_publish');
   }
 
-  return { scanned: dueArticles.length, publishedCount };
+  return {
+    scanned: dueArticles.length,
+    publishedCount,
+    mode: 'INTERNAL_FINALIZED' as const,
+    message: 'Đã chốt bài nội bộ (không tự động đăng lên WordPress)',
+  };
 }
 
 /**
@@ -410,7 +415,7 @@ export async function executeWorkerJobByCode(
     summary = `Đối soát Google Lead Form ngày ${res.reconcileDate}: CRM=${res.crmLeadCount}, Google=${res.platformReportedCount} (Chênh lệch: ${res.discrepancy}).`;
   } else if (jobCode === 'SEO_SCHEDULED_PUBLISH') {
     const res = await runScheduledSeoPublishJob();
-    summary = `Quét ${res.scanned} bài SEO đến hạn -> Đã xuất bản tự động ${res.publishedCount} bài viết.`;
+    summary = `Quét ${res.scanned} bài SEO đến hạn -> Đã chốt bài nội bộ ${res.publishedCount} bài viết (không tự động đăng lên WordPress).`;
   } else if (jobCode === 'OVERDUE_QUOTE_REMINDER') {
     const res = await runDailyOverdueQuoteReminderJob();
     summary = `Quét ${res.scanned} báo giá quá hạn > 7 ngày -> Đã gửi ${res.notifiedCount} thông báo nhắc NVKD.`;
@@ -428,7 +433,7 @@ export async function executeWorkerJobByCode(
       runDailyOverdueQuoteReminderJob(),
     ]);
     await runDailyGoogleLeadFormReconciliationJob();
-    summary = `Chạy trọn bộ 5 Worker Jobs: Đồng bộ ${syncRes.recordsSynced} metric, khớp ${gclidRes.resolved} gclid, đăng ${seoRes.publishedCount} bài SEO, nhắc ${quoteRes.notifiedCount} báo giá quá hạn.`;
+    summary = `Chạy trọn bộ 5 Worker Jobs: Đồng bộ ${syncRes.recordsSynced} metric, khớp ${gclidRes.resolved} gclid, chốt nội bộ ${seoRes.publishedCount} bài SEO, nhắc ${quoteRes.notifiedCount} báo giá quá hạn.`;
   }
 
   const durationMs = Math.max(1, Date.now() - startMs);
@@ -490,6 +495,7 @@ const globalForInternalWorkers = globalThis as unknown as {
   __toantrungSeoPublishRunning?: boolean;
   __toantrungGclidRetryRunning?: boolean;
   __toantrungQuoteReminderRunning?: boolean;
+  __toantrungSessionCleanupRunning?: boolean;
   __toantrungLastOverdueQuoteVnDay?: string;
 };
 
@@ -544,6 +550,18 @@ export function ensureInternalWorkersSchedulerStarted(): void {
     }
   };
 
+  const runSessionCleanupTick = async () => {
+    if (globalForInternalWorkers.__toantrungSessionCleanupRunning) return;
+    globalForInternalWorkers.__toantrungSessionCleanupRunning = true;
+    try {
+      await runSessionCleanupJob();
+    } catch (err) {
+      logServerEvent('error', 'workers.session_cleanup', 'Daily session cleanup tick failed', summarizeError(err));
+    } finally {
+      globalForInternalWorkers.__toantrungSessionCleanupRunning = false;
+    }
+  };
+
   const seoTimer = setInterval(() => {
     void runSeoPublishTick();
   }, 5 * 60 * 1000);
@@ -553,9 +571,13 @@ export function ensureInternalWorkersSchedulerStarted(): void {
   const quoteTimer = setInterval(() => {
     void runQuoteReminderTick();
   }, 30 * 60 * 1000);
+  const sessionCleanupTimer = setInterval(() => {
+    void runSessionCleanupTick();
+  }, 24 * 60 * 60 * 1000);
 
   if (typeof seoTimer.unref === 'function') seoTimer.unref();
   if (typeof gclidTimer.unref === 'function') gclidTimer.unref();
   if (typeof quoteTimer.unref === 'function') quoteTimer.unref();
+  if (typeof sessionCleanupTimer.unref === 'function') sessionCleanupTimer.unref();
 }
 

@@ -1,4 +1,4 @@
-import { jsonError, jsonSuccess } from '../../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../../core/http';
 import { requireAuthenticatedSession } from '../../../../../../core/permissions';
 import {
   getGoogleOAuthStatusDto,
@@ -62,6 +62,8 @@ export async function POST(req: Request) {
   try {
     const auth = await requireAuthenticatedSession(req, { requireCsrf: true });
     if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'auth_google_status_post', auth.user.id);
+  if (limited) return limited;
     const user = auth.user;
 
     const body = (await req.json().catch(() => ({}))) as {

@@ -1,5 +1,5 @@
 import { hasBaPermission } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../../core/http';
 import { requireAuthenticatedSession } from '../../../../../../core/permissions';
 import {
   redactGoogleSecretsFromText,
@@ -12,6 +12,8 @@ export async function POST(req: Request) {
   try {
     const auth = await requireAuthenticatedSession(req, { requireCsrf: true });
     if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'auth_google_test_connection_post', auth.user.id);
+  if (limited) return limited;
 
     const canTest =
       hasBaPermission(auth.user.roleCode, 'TRACKING_ADS_OPTIMIZE') ||
