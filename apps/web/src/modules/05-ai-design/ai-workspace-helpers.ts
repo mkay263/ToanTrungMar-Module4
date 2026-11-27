@@ -190,3 +190,46 @@ export function buildAutoDiscoveredModels(params: {
 
   return Array.from(map.values());
 }
+
+export const EXPLICIT_POSTER_CMD_RE =
+  /^\s*@(?:banner|baneer|tao[\s_-]*banner|tạo[\s_-]*banner|tao[\s_-]*anh[\s_-]*banner|tao[\s_-]*anh[\s_-]*poster|tạo[\s_-]*ảnh[\s_-]*poster|tao[\s_-]*poster|tạo[\s_-]*poster|poster)(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i;
+
+export const EXPLICIT_SCENE_CMD_RE =
+  /^\s*@(?:tao[\s_-]*anh|tạo[\s_-]*ảnh|taoj[\s_-]*anh|draw|render)(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i;
+
+export function isExplicitPosterCommand(raw: string): boolean {
+  return EXPLICIT_POSTER_CMD_RE.test(raw.trim());
+}
+
+export function isExplicitImageCommand(raw: string): boolean {
+  const trimmed = raw.trim();
+  return EXPLICIT_POSTER_CMD_RE.test(trimmed) || EXPLICIT_SCENE_CMD_RE.test(trimmed);
+}
+
+export function isPureConsultQuestion(raw: string): boolean {
+  const trimmed = raw.trim();
+  return (
+    !isExplicitImageCommand(trimmed) &&
+    /^(?:phân\s*tích|tư\s*vấn|cho\s*(?:tôi|mình)\s*hỏi|hỏi\s*thêm|giải\s*thích)/i.test(trimmed)
+  );
+}
+
+export function isImageOnlyModelId(id: string): boolean {
+  return /image|imagen|dall-e|nano-banana|flux|sd3|sdxl/i.test(id);
+}
+
+export function parseSmartPastedAiInput(rawText: string): { key: string; url?: string } {
+  const text = rawText.trim();
+  if (!text) return { key: '' };
+  const urlMatch = text.match(/https?:\/\/[^\s"'`,;]+/i);
+  const keyMatch = text.match(
+    /\b(?:AIza[0-9A-Za-z\-_]{20,}|AQ\.[0-9A-Za-z\-_.]{20,}|sk-(?:proj-|svcacct-|or-|ant-)?[0-9A-Za-z\-_]{16,}|gsk_[0-9A-Za-z\-_]{16,}|xai-[0-9A-Za-z\-_]{16,})\b/
+  );
+  if (urlMatch && keyMatch) {
+    return {
+      key: keyMatch[0],
+      url: urlMatch[0].replace(/[),.;'"]+$/, ''),
+    };
+  }
+  return { key: text };
+}

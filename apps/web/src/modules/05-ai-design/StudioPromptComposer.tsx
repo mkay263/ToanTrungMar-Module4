@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { ProjectPhotoItemDto } from '@toantrung/contracts';
+import { isExplicitImageCommand } from './ai-workspace-helpers';
 
 export interface StudioPromptComposerProps {
   selectedPhoto: ProjectPhotoItemDto | null;
@@ -79,10 +80,7 @@ export const StudioPromptComposer = React.memo(function StudioPromptComposer({
     : sitePhotoUrl;
 
   const trimmedChat = chatPrompt.trim();
-  const hasExplicitCommandTag =
-    /^\s*@(?:banner|baneer|tao[\s_-]*banner|tạo[\s_-]*banner|tao[\s_-]*anh[\s_-]*banner|tao[\s_-]*anh[\s_-]*poster|tạo[\s_-]*ảnh[\s_-]*poster|tao[\s_-]*poster|tạo[\s_-]*poster|poster|tao[\s_-]*anh|tạo[\s_-]*ảnh|taoj[\s_-]*anh|draw|render)(?=$|[\s:,\-–—])/i.test(
-      trimmedChat
-    );
+  const hasExplicitCommandTag = isExplicitImageCommand(trimmedChat);
   const looksLikeImageIntent = Boolean(trimmedChat) && (hasPendingPreview || hasExplicitCommandTag);
 
   return (

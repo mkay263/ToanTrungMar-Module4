@@ -66,8 +66,9 @@ import {
 } from '@toantrung/contracts';
 import { apiRequest, peekApiCache, peekApiCacheEntry } from '@/core/http/client';
 import { subscribeDataSync } from '@/core/http/data-sync-bus';
-import { loadRouteState, saveRouteState } from '@/core/http/route-state';
+import { saveRouteState } from '@/core/http/route-state';
 import { useSession } from '@/core/session/SessionContext';
+import { useLeadFiltersState } from './hooks/useLeadFiltersState';
 import { formatWaitingDuration } from '@/core/layout/WorkspaceShell';
 import { VietnamAddressFields } from './VietnamAddressFields';
 import {
@@ -138,9 +139,77 @@ export function LeadsWorkspace() {
   const { user } = useSession();
   const [leads, setLeads] = useState<LeadItemDto[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(20);
-  const [missingProductOnly, setMissingProductOnly] = useState<boolean>(false);
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showLedSpecModal, setShowLedSpecModal] = useState(false);
+  const [ledSpecTargetLead, setLedSpecTargetLead] = useState<LeadItemDto | null>(null);
+
+  const {
+    currentPage,
+    setCurrentPage,
+    pageSize,
+    setPageSize,
+    missingProductOnly,
+    setMissingProductOnly,
+    viewMode,
+    setViewMode,
+    statusFilter,
+    setStatusFilter,
+    specialAlertFilter,
+    setSpecialAlertFilter,
+    reminderFilter,
+    setReminderFilter,
+    highlightTableReminders,
+    setHighlightTableReminders,
+    slaUnreceivedHours,
+    setSlaUnreceivedHours,
+    slaStagnantDays,
+    setSlaStagnantDays,
+    showSlaRuleSettings,
+    setShowSlaRuleSettings,
+    reminderSalesFilterId,
+    setReminderSalesFilterId,
+    reminderQuoteCycleFilter,
+    setReminderQuoteCycleFilter,
+    dateRangePreset,
+    setDateRangePreset,
+    customStartDate,
+    setCustomStartDate,
+    customEndDate,
+    setCustomEndDate,
+    showDateDropdown,
+    setShowDateDropdown,
+    b2bHorizonFilter,
+    setB2bHorizonFilter,
+    sourceWebsiteFilter,
+    setSourceWebsiteFilter,
+    salesIdFilter,
+    setSalesIdFilter,
+    productIdFilter,
+    setProductIdFilter,
+    validOnly,
+    setValidOnly,
+    urlFiltersHydrated,
+    searchQuery,
+    setSearchQuery,
+    debouncedSearchQuery,
+    includeSpam,
+    setIncludeSpam,
+    overdueOnly,
+    setOverdueOnly,
+    unreceivedOnly,
+    setUnreceivedOnly,
+    showOptionalColumns,
+    setShowOptionalColumns,
+  } = useLeadFiltersState({
+    userEmail: user?.email,
+    leadsCount: leads.length,
+    onQuickActionCreateLead: () => setShowCreateModal(true),
+    onQuickActionLedSpec: () => {
+      setLedSpecTargetLead(null);
+      setShowLedSpecModal(true);
+    },
+  });
+
   const savedScrollTopRef = useRef<number>(0);
   const [products, setProducts] = useState<ProductCatalogDto[]>([]);
   const [salesOptions, setSalesOptions] = useState<SalesAssigneeOptionDto[]>([]);
@@ -157,59 +226,22 @@ export function LeadsWorkspace() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
 
-  const [viewMode, setViewMode] = useState<'table' | 'kanban' | 'split' | 'reminders'>('table');
-  const [showLedSpecModal, setShowLedSpecModal] = useState(false);
-  const [ledSpecTargetLead, setLedSpecTargetLead] = useState<LeadItemDto | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [specialAlertFilter, setSpecialAlertFilter] = useState<
-    'none' | 'all_alerts' | 'active_dup' | 'won_returning' | 'lost_returning' | 'spam_probe'
-  >('none');
-  const [reminderFilter, setReminderFilter] = useState<
-    'none' | 'all_reminders' | 'unreceived' | 'stagnant_3d' | 'quote_unresponded' | 'scheduled_due'
-  >('none');
-  const [highlightTableReminders, setHighlightTableReminders] = useState<boolean>(true);
-  const [slaUnreceivedHours, setSlaUnreceivedHours] = useState<number>(2);
-  const [slaStagnantDays, setSlaStagnantDays] = useState<number>(3);
-  const [showSlaRuleSettings, setShowSlaRuleSettings] = useState<boolean>(false);
-  const [reminderSalesFilterId, setReminderSalesFilterId] = useState<number | 'all'>('all');
-  const [reminderQuoteCycleFilter, setReminderQuoteCycleFilter] = useState<
-    'all' | '1d' | '7d' | '30d'
-  >('all');
   const [quickReminderNotes, setQuickReminderNotes] = useState<Record<number, string>>({});
   const [collabNoteDraft, setCollabNoteDraft] = useState('');
-  const [dateRangePreset, setDateRangePreset] = useState<StandardDatePreset>('ALL');
-  const [customStartDate, setCustomStartDate] = useState('');
-  const [customEndDate, setCustomEndDate] = useState('');
-  const [showDateDropdown, setShowDateDropdown] = useState(false);
   const [editActiveProductGroup, setEditActiveProductGroup] = useState<string>('led_screen');
   const [editProductSearch, setEditProductSearch] = useState('');
-  const [b2bHorizonFilter, setB2bHorizonFilter] = useState<string>('all');
-  const [sourceWebsiteFilter, setSourceWebsiteFilter] = useState<string>('all');
-  const [salesIdFilter, setSalesIdFilter] = useState<string>('all');
-  const [productIdFilter, setProductIdFilter] = useState<string>('all');
-  const [validOnly, setValidOnly] = useState<boolean>(false);
-  const [urlFiltersHydrated, setUrlFiltersHydrated] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
-  const [includeSpam, setIncludeSpam] = useState(true);
-  const [overdueOnly, setOverdueOnly] = useState(false);
-  const [unreceivedOnly, setUnreceivedOnly] = useState(false);
-  const [showOptionalColumns, setShowOptionalColumns] = useState(false);
   const [isReceivingLeads, setIsReceivingLeads] = useState(true);
   const abortControllerRef = useRef<AbortController | null>(null);
   const fetchSeqRef = useRef<number>(0);
   const loadedScopeUrlRef = useRef<string>('');
-  const prevSearchQueryRef = useRef<string>('');
   const consumedDeepLinkRef = useRef<string | null>(null);
   const populatedLeadIdRef = useRef<number | null>(null);
   const isDetailDirtyRef = useRef<boolean>(false);
-  const scrollRestoredRef = useRef<boolean>(false);
 
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
   const [leadDetailTab, setLeadDetailTab] = useState<
     'info' | 'pipeline' | 'attachments' | 'activity'
   >('info');
-  const [showCreateModal, setShowCreateModal] = useState(false);
   const [showProductCatalogModal, setShowProductCatalogModal] = useState(false);
   const [showGmailSyncModal, setShowGmailSyncModal] = useState(false);
   const [lastTransferShare, setLastTransferShare] = useState<{
@@ -243,180 +275,6 @@ export function LeadsWorkspace() {
   const [importPastedText, setImportPastedText] = useState('');
   const [importFileName, setImportFileName] = useState<string | null>(null);
   const importFileInputRef = useRef<HTMLInputElement | null>(null);
-
-  // Sync initial filters from URL query params (?status=..., ?websiteId=..., ?preset=..., ?salesId=..., ?productId=..., ?validOnly=1, ?overdueOnly=true)
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const rawSt = params.get('status')?.trim().toLowerCase();
-    const mappedSt = rawSt === 'new_info' ? 'new_lead' : rawSt;
-    if (mappedSt && (mappedSt === 'all' || PIPELINE_STATUSES.includes(mappedSt as PipelineStatus))) {
-      setStatusFilter(mappedSt);
-    }
-    const webParam = params.get('websiteId') || params.get('sourceWebsite');
-    if (webParam && webParam.trim()) {
-      setSourceWebsiteFilter(normalizeWebsiteFilterParam(webParam));
-    }
-    if (params.get('missingWebsite') === '1') {
-      setSourceWebsiteFilter('__unresolved__');
-    }
-    const salesParam = params.get('salesId')?.trim();
-    if (salesParam && salesParam !== 'all') {
-      setSalesIdFilter(salesParam === '0' ? 'unassigned' : salesParam);
-    }
-    const productParam = params.get('productId')?.trim();
-    if (productParam && productParam !== 'all') {
-      if (productParam === 'unclassified' || productParam === '0') {
-        setMissingProductOnly(true);
-      } else {
-        setProductIdFilter(productParam);
-      }
-    }
-    if (params.get('missingProduct') === '1') {
-      setMissingProductOnly(true);
-    }
-    if (params.get('needsReview') === '1') {
-      setSpecialAlertFilter('all_alerts');
-    }
-    if (params.get('quality')?.toUpperCase() === 'L2') {
-      setValidOnly(true);
-      setIncludeSpam(false);
-    }
-    const presetParam = params.get('preset')?.toUpperCase();
-    const fromParam = params.get('from');
-    const toParam = params.get('to');
-    if (presetParam === 'CUSTOM' && fromParam && toParam) {
-      setDateRangePreset('CUSTOM');
-      setCustomStartDate(fromParam);
-      setCustomEndDate(toParam);
-    } else if (
-      presetParam &&
-      ['TODAY', 'YESTERDAY', '7D', '30D', '90D', 'THIS_MONTH', 'ALL'].includes(presetParam)
-    ) {
-      setDateRangePreset(presetParam as StandardDatePreset);
-    }
-    const pageParam = Number(params.get('page'));
-    if (Number.isInteger(pageParam) && pageParam > 1) {
-      setCurrentPage(pageParam);
-    }
-    if (params.get('view') === 'split') setViewMode('split');
-    if (params.get('quickFilter') === 'overdue') setOverdueOnly(true);
-    if (params.get('quickAction') === 'create-lead') setShowCreateModal(true);
-    if (params.get('quickAction') === 'led-spec') {
-      setLedSpecTargetLead(null);
-      setShowLedSpecModal(true);
-    }
-    const viewParam = params.get('view');
-    if (viewParam === 'kanban' || viewParam === 'table') {
-      setViewMode(viewParam);
-    }
-    const q = params.get('search');
-    if (q && q.trim()) {
-      const trimmed = q.trim();
-      setSearchQuery(trimmed);
-      setDebouncedSearchQuery(trimmed);
-      prevSearchQueryRef.current = trimmed;
-    }
-    if (params.get('validOnly') === '1' || params.get('validOnly') === 'true') {
-      setValidOnly(true);
-      setIncludeSpam(false);
-    }
-    if (params.get('overdueOnly') === 'true' || params.get('overdue') === '1') {
-      setOverdueOnly(true);
-      setValidOnly(true);
-      setIncludeSpam(false);
-    }
-    if (params.get('unreceived') === '1' || params.get('unreceivedOnly') === 'true') {
-      setUnreceivedOnly(true);
-      setStatusFilter('new_lead');
-      setIncludeSpam(false);
-    }
-
-    // Restore persisted filters/page when navigating back without explicit query overrides
-    if (!params.toString()) {
-      const saved = loadRouteState<{
-        statusFilter?: string;
-        sourceWebsiteFilter?: string;
-        dateRangePreset?: StandardDatePreset;
-        customStartDate?: string;
-        customEndDate?: string;
-        salesIdFilter?: string;
-        productIdFilter?: string;
-        validOnly?: boolean;
-        includeSpam?: boolean;
-        viewMode?: 'table' | 'kanban' | 'reminders';
-        currentPage?: number;
-      }>('leads');
-      if (saved) {
-        if (saved.statusFilter) setStatusFilter(saved.statusFilter);
-        if (saved.sourceWebsiteFilter) setSourceWebsiteFilter(saved.sourceWebsiteFilter);
-        if (saved.dateRangePreset) setDateRangePreset(saved.dateRangePreset);
-        if (saved.customStartDate) setCustomStartDate(saved.customStartDate);
-        if (saved.customEndDate) setCustomEndDate(saved.customEndDate);
-        if (saved.salesIdFilter) setSalesIdFilter(saved.salesIdFilter);
-        if (saved.productIdFilter) setProductIdFilter(saved.productIdFilter);
-        if (typeof saved.validOnly === 'boolean') setValidOnly(saved.validOnly);
-        if (typeof saved.includeSpam === 'boolean') setIncludeSpam(saved.includeSpam);
-        if (saved.viewMode) setViewMode(saved.viewMode);
-        if (saved.currentPage && saved.currentPage > 1) setCurrentPage(saved.currentPage);
-      }
-    }
-    setUrlFiltersHydrated(true);
-  }, []);
-
-  // Listen to canonical global search bar from WorkspaceShell topbar
-  useEffect(() => {
-    const handleGlobalSearch = (e: Event) => {
-      const custom = e as CustomEvent<string>;
-      const val = typeof custom.detail === 'string' ? custom.detail : '';
-      if (
-        user?.email &&
-        val.trim().toLowerCase() === user.email.trim().toLowerCase()
-      ) {
-        return;
-      }
-      setSearchQuery(val);
-    };
-    window.addEventListener('tt-global-search', handleGlobalSearch as EventListener);
-    return () => {
-      window.removeEventListener('tt-global-search', handleGlobalSearch as EventListener);
-    };
-  }, [user?.email]);
-
-  // Broadcast active sub-section scope to WorkspaceShell top search bar
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    let scopeLabel = 'Leads › Tổng Lead hợp lệ';
-    if (reminderFilter !== 'none') {
-      scopeLabel = 'Leads › Nhắc việc tự động';
-    } else if (specialAlertFilter !== 'none') {
-      scopeLabel = 'Leads › 6. Lưu ý (Trùng / Spam)';
-    } else if (statusFilter === 'new_lead') {
-      scopeLabel = 'Leads › 1. Vừa nhận thông tin';
-    } else if (statusFilter === 'quoting') {
-      scopeLabel = 'Leads › 2. Đang soạn báo giá';
-    } else if (statusFilter === 'quote_sent') {
-      scopeLabel = 'Leads › 3. Đã gửi báo giá';
-    } else if (statusFilter === 'won') {
-      scopeLabel = 'Leads › 4. Chốt thành công';
-    } else if (statusFilter === 'lost') {
-      scopeLabel = 'Leads › 5. Thất bại';
-    }
-    window.dispatchEvent(
-      new CustomEvent('tt-search-scope-change', { detail: { label: scopeLabel } }),
-    );
-  }, [statusFilter, specialAlertFilter, reminderFilter]);
-
-  // Debounce search query by 200ms without resetting restored URL page on initial mount
-  useEffect(() => {
-    if (searchQuery === prevSearchQueryRef.current) return;
-    const timer = setTimeout(() => {
-      prevSearchQueryRef.current = searchQuery;
-      setDebouncedSearchQuery(searchQuery);
-      setCurrentPage(1);
-    }, 200);
-    return () => clearTimeout(timer);
-  }, [searchQuery]);
 
   // Keyboard shortcuts: '/' search, 'N' create lead, 'Esc' close popup (Mục 2.6)
   useEffect(() => {
@@ -1331,25 +1189,6 @@ export function LeadsWorkspace() {
     viewMode,
     safePage,
   ]);
-
-  // Restore & persist scroll position on /leads
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    const scroller = document.getElementById('main-workspace-content');
-    if (!scroller) return;
-    if (!scrollRestoredRef.current && leads.length > 0) {
-      scrollRestoredRef.current = true;
-      const saved = loadRouteState<{ scrollTop?: number }>('leads_scroll');
-      if (saved?.scrollTop && saved.scrollTop > 0) {
-        requestAnimationFrame(() => {
-          scroller.scrollTop = saved.scrollTop ?? 0;
-        });
-      }
-    }
-    return () => {
-      saveRouteState('leads_scroll', { scrollTop: scroller.scrollTop });
-    };
-  }, [leads.length]);
 
   const paginatedLeads = useMemo(() => {
     const start = (safePage - 1) * pageSize;
