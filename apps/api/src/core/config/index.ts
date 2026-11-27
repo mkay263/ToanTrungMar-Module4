@@ -84,3 +84,9 @@ export const APP_CONFIG = {
     return path.join(this.getStorageRoot(), 'backups');
   },
 };
+
+export {
+  validateStartupEnv,
+  assertStartupEnvOrThrow,
+  type StartupEnvValidationResult,
+} from './env-validator';
