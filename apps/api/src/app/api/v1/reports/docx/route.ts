@@ -1,5 +1,5 @@
 import { prisma } from '@toantrung/database';
-import { jsonError } from '../../../../../core/http';
+import { jsonError, enforceMutationRateLimit } from '../../../../../core/http';
 import { requirePermissionSession } from '../../../../../core/permissions';
 import { generateScopedReportDocxBuffer } from '../../../../../modules/04-reports/docx-builder';
 
@@ -82,6 +82,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const limited = enforceMutationRateLimit(request, 'reports_docx_post', 'anon');
+  if (limited) return limited;
   try {
     const body = (await request.json()) as {
       title?: string;

@@ -40,6 +40,7 @@ import { useDashboardScope } from '@/core/dashboard/useDashboardScope';
 import { GoogleAdsDateRangePicker } from '@/components/common/GoogleAdsDateRangePicker';
 import { AnimatedMetricNumber } from '@/components/common/AnimatedMetricNumber';
 import { formatWaitingDuration, getInitials } from '@/core/layout/WorkspaceShell';
+import { formatVnDate, formatVnTime, getVnHour } from '@/core/format/date';
 import { formatCompactLeadCode } from '@/modules/01-leads/leads-helpers';
 import {
   FunnelAnomalyGuardStrip,
@@ -536,7 +537,7 @@ export default function DashboardPage() {
   const funnelStages = useMemo(() => {
     const ov = report?.overview;
     if (!ov) return [];
-    const total = Math.max(1, ov.totalLeadsL1);
+    const total = Math.max(1, ov.validLeadsL2);
     const newCount = Math.max(
       0,
       ov.validLeadsL2 - ov.quotingCount - ov.quoteSentCount - ov.wonCount - ov.lostCount,
@@ -565,23 +566,20 @@ export default function DashboardPage() {
   const canViewSettings = user ? hasBaPermission(user.roleCode, 'SYSTEM_USER_ADMIN') : false;
 
   const greetingLabel = useMemo(() => {
-    const h = new Date().getHours();
+    const h = getVnHour();
     if (h < 12) return 'Chào buổi sáng';
     if (h < 18) return 'Chào buổi chiều';
     return 'Chào buổi tối';
   }, []);
 
   const todayFormattedVi = useMemo(() => {
-    try {
-      return new Intl.DateTimeFormat('vi-VN', {
-        weekday: 'long',
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      }).format(new Date());
-    } catch {
-      return personal?.vnDateToday || '';
-    }
+    const formatted = formatVnDate(new Date(), {
+      weekday: 'long',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+    return formatted || personal?.vnDateToday || '';
   }, [personal?.vnDateToday]);
 
   const incomingHandovers = personal?.incomingHandovers || [];
@@ -633,10 +631,7 @@ export default function DashboardPage() {
                   <span className="text-slate-300">•</span>
                   <span>
                     Đồng bộ lúc{' '}
-                    {new Date(report.lastSyncedAt).toLocaleTimeString('vi-VN', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
+                    {formatVnTime(report.lastSyncedAt)}
                   </span>
                 </>
               )}
@@ -836,7 +831,7 @@ export default function DashboardPage() {
             <span className="text-2xl 2xl:text-[26px] leading-none font-extrabold text-slate-900 tabular-nums tracking-tight whitespace-nowrap">
               {report?.marketingSummary?.totalAdsSpend
                 ? `${Math.round(Number(report.marketingSummary.totalAdsSpend.formattedDecimal || 0)).toLocaleString('vi-VN')}\u00A0₫`
-                : `${report?.marketingSummary?.effectiveLeadsFromAds ?? 0} Lead`}
+                : 'Chưa kết nối'}
             </span>
             <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold shrink-0">
               {report?.byChannel?.filter((c) => c.count > 0).length || 0} kênh
@@ -1775,10 +1770,7 @@ export default function DashboardPage() {
                       </div>
                       <span className="text-[10px] text-slate-400 whitespace-nowrap inline-flex items-center gap-0.5 shrink-0 pt-0.5 tabular-nums">
                         <Clock className="w-3 h-3" />
-                        {new Date(act.createdAt).toLocaleTimeString('vi-VN', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        {formatVnTime(act.createdAt)}
                       </span>
                     </Link>
                   );

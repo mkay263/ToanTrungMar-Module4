@@ -3,7 +3,7 @@ import path from 'node:path';
 import { prisma } from '@toantrung/database';
 import { bumpDomainRevisions } from '../../../../../core/cache/server-data-cache';
 import { APP_CONFIG } from '../../../../../core/config';
-import { jsonError, jsonSuccess } from '../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { requireAuthenticatedSession } from '../../../../../core/permissions';
 
 const UPLOAD_ALLOWED_ROLES = new Set(['ADMIN', 'BOD', 'MKT_LEAD', 'SALES_LEAD']);
@@ -142,6 +142,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const auth = await requireAuthenticatedSession(request, { requireCsrf: true });
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(request, 'reports_shared_files_post', auth.user.id);
+  if (limited) return limited;
 
   if (!UPLOAD_ALLOWED_ROLES.has(auth.user.roleCode)) {
     return jsonError(
@@ -170,9 +172,45 @@ export async function POST(request: Request) {
       );
     }
 
+    const declaredSize = 'size' in file ? Number((file as Blob).size || 0) : 0;
+    if (declaredSize > MAX_SHARED_FILE_BYTES) {
+      return jsonError('INVALID_FILE_SIZE', 'Dung lượng tệp phải lớn hơn 0 và nhỏ hơn 25 MB.', 413);
+    }
+
     const buf = Buffer.from(await (file as Blob).arrayBuffer());
     if (buf.length === 0 || buf.length > MAX_SHARED_FILE_BYTES) {
       return jsonError('INVALID_FILE_SIZE', 'Dung lượng tệp phải lớn hơn 0 và nhỏ hơn 25 MB.', 400);
+    }
+
+    // Block disguised HTML/SVG/script payloads and verify magic bytes for binary extensions
+    const headAscii = buf.subarray(0, 512).toString('utf8').toLowerCase();
+    if (
+      /<script\b|<svg\b|<!doctype\s+html|<html\b|javascript:/i.test(headAscii)
+    ) {
+      return jsonError(
+        'UNSAFE_FILE_CONTENT',
+        'Phát hiện mã HTML/SVG/Script nhúng trong tệp tải lên. Tệp đã bị từ chối.',
+        400,
+      );
+    }
+    const ext = path.extname(safeName).toLowerCase();
+    const isZipMagic = buf.length >= 4 && buf.readUInt32LE(0) === 0x04034b50;
+    const isPdfMagic = buf.length >= 4 && buf.subarray(0, 4).toString('ascii') === '%PDF';
+    const isPngMagic = buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+    const isJpgMagic = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    const isWebpMagic = buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (
+      ((ext === '.xlsx' || ext === '.docx') && !isZipMagic) ||
+      (ext === '.pdf' && !isPdfMagic) ||
+      (ext === '.png' && !isPngMagic) ||
+      ((ext === '.jpg' || ext === '.jpeg') && !isJpgMagic) ||
+      (ext === '.webp' && !isWebpMagic)
+    ) {
+      return jsonError(
+        'INVALID_FILE_SIGNATURE',
+        `Nội dung nhị phân của tệp không khớp với định dạng ${ext}.`,
+        400,
+      );
     }
 
     const sharedDir = getSharedDir();
@@ -224,6 +262,8 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   const auth = await requireAuthenticatedSession(request, { requireCsrf: true });
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(request, 'reports_shared_files_delete', auth.user.id);
+  if (limited) return limited;
 
   if (!UPLOAD_ALLOWED_ROLES.has(auth.user.roleCode)) {
     return jsonError('FORBIDDEN_DELETE', 'Bạn không có quyền xóa tài liệu dùng chung.', 403);

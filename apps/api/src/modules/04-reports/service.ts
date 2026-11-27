@@ -1291,10 +1291,11 @@ export async function getScopedReportsDashboard(
 }
 
 import { getM04ResultsReportSpec } from './m04-spec.service';
+import { sanitizeForFormulaInjection } from '../../core/export/xlsx-builder';
 
 function escapeCsvCell(val: string | number): string {
-  const s = String(val ?? '');
-  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+  const s = sanitizeForFormulaInjection(String(val ?? ''));
+  if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) {
     return `"${s.replace(/"/g, '""')}"`;
   }
   return s;
