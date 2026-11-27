@@ -6,10 +6,37 @@ const crypto = require('node:crypto');
 const { PrismaClient } = require('@prisma/client');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
-const SQLITE_PATH = path.join(REPO_ROOT, 'packages', 'database', 'prisma', 'independent_v2.db');
-const STORAGE_DIR = path.join(REPO_ROOT, 'storage_independent_v2');
+
+function resolveSqlitePath() {
+  const explicit = (process.env.AUDIT_SQLITE_PATH || '').trim();
+  if (explicit) return path.resolve(explicit);
+  return path.join(REPO_ROOT, 'packages', 'database', 'prisma', 'independent_v2.db');
+}
+
+function resolveStorageDir() {
+  const rawEnv = (process.env.STORAGE_ROOT || '').trim();
+  if (rawEnv) {
+    return path.isAbsolute(rawEnv) ? rawEnv : path.resolve(REPO_ROOT, rawEnv);
+  }
+  const legacyDir = path.join(REPO_ROOT, 'storage_independent_v2');
+  if (fs.existsSync(legacyDir)) {
+    return legacyDir;
+  }
+  return path.join(REPO_ROOT, 'storage');
+}
+
+const SQLITE_PATH = resolveSqlitePath();
+const STORAGE_DIR = resolveStorageDir();
+const relFromRepo = path.relative(REPO_ROOT, STORAGE_DIR).replace(/\\/g, '/');
+const isStorageInsideRepo =
+  Boolean(relFromRepo) && !relFromRepo.startsWith('..') && !path.isAbsolute(relFromRepo);
+const STORAGE_REL_PREFIX = isStorageInsideRepo
+  ? relFromRepo.replace(/^\/+|\/+$/g, '')
+  : 'storage';
 const PUBLIC_DIR = path.join(REPO_ROOT, 'apps', 'web', 'public');
-const OUT_DIR = path.join(REPO_ROOT, 'storage', 'pg-migration-artifacts');
+const OUT_DIR = process.env.AUDIT_OUT_DIR
+  ? path.resolve(process.env.AUDIT_OUT_DIR)
+  : path.join(REPO_ROOT, 'storage', 'pg-migration-artifacts');
 const MANIFEST_PATH = path.join(OUT_DIR, 'file-handover-manifest.json');
 
 function sha256File(filePath) {
@@ -17,7 +44,7 @@ function sha256File(filePath) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-function walkFiles(dir, baseDir = REPO_ROOT) {
+function walkFiles(dir, baseDir = REPO_ROOT, relPrefix = '') {
   const results = [];
   if (!fs.existsSync(dir)) return results;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -25,12 +52,14 @@ function walkFiles(dir, baseDir = REPO_ROOT) {
     if (entry.isDirectory()) {
       // Skip temporary restore check dir if present
       if (entry.name === 'restore-file-check') continue;
-      results.push(...walkFiles(full, baseDir));
+      results.push(...walkFiles(full, baseDir, relPrefix));
     } else if (entry.isFile()) {
       const stat = fs.statSync(full);
+      const innerRel = path.relative(baseDir, full).replace(/\\/g, '/');
+      const relPath = relPrefix ? `${relPrefix}/${innerRel}` : innerRel;
       results.push({
         absPath: full,
-        relPath: path.relative(baseDir, full).replace(/\\/g, '/'),
+        relPath,
         sizeBytes: stat.size,
         sha256: sha256File(full),
       });
@@ -70,9 +99,12 @@ async function main() {
   const prisma = new PrismaClient({ datasources: { db: { url: dbUrl } } });
 
   try {
-    const storageFiles = walkFiles(STORAGE_DIR);
-    const publicFiles = walkFiles(PUBLIC_DIR);
+    const storageFiles = isStorageInsideRepo
+      ? walkFiles(STORAGE_DIR, REPO_ROOT)
+      : walkFiles(STORAGE_DIR, STORAGE_DIR, STORAGE_REL_PREFIX);
+    const publicFiles = walkFiles(PUBLIC_DIR, REPO_ROOT);
     const allPhysicalFiles = [...storageFiles, ...publicFiles];
+    const physicalFileByRelPath = new Map(allPhysicalFiles.map((f) => [f.relPath, f]));
 
     const [
       leadAttachments,
@@ -118,41 +150,48 @@ async function main() {
       const k = rawKey.trim();
       if (!k) return [];
       const candidates = [];
+      const pushStorage = (sub) => {
+        const cleanSub = sub.replace(/^\/+/, '');
+        candidates.push(`${STORAGE_REL_PREFIX}/${cleanSub}`);
+        if (STORAGE_REL_PREFIX !== 'storage_independent_v2') {
+          candidates.push(`storage_independent_v2/${cleanSub}`);
+        }
+      };
       if (k.startsWith('/api/v1/settings/branding/asset/')) {
         const objKey = decodeURIComponent(k.replace('/api/v1/settings/branding/asset/', '').split('?')[0]);
-        candidates.push(`storage_independent_v2/branding/${objKey}`);
-        candidates.push(`storage_independent_v2/avatars/${objKey}`);
-        candidates.push(`storage_independent_v2/${objKey}`);
+        pushStorage(`branding/${objKey}`);
+        pushStorage(`avatars/${objKey}`);
+        pushStorage(objKey);
       } else if (k.startsWith('/api/v1/profile/avatar')) {
         const u = new URL(k, 'http://localhost:3000');
         const keyParam = u.searchParams.get('key') || k.replace(/^\/api\/v1\/profile\/avatar\/?/, '').split('?')[0];
         if (keyParam) {
           const decoded = decodeURIComponent(keyParam).replace(/^\/+/, '');
-          candidates.push(`storage_independent_v2/avatars/${decoded}`);
-          candidates.push(`storage_independent_v2/${decoded}`);
+          pushStorage(`avatars/${decoded}`);
+          pushStorage(decoded);
         }
       } else if (k.startsWith('/api/v1/design/asset-file')) {
         const u = new URL(k, 'http://localhost:3000');
         const keyParam = u.searchParams.get('key');
         if (keyParam) {
-          candidates.push(`storage_independent_v2/${keyParam.replace(/^\/+/, '')}`);
+          pushStorage(keyParam.replace(/^\/+/, ''));
         }
       } else if (k.startsWith('/brand/') || k.startsWith('/demo-designs/') || k.startsWith('/uploads/')) {
         candidates.push(`apps/web/public${k}`);
-        candidates.push(`storage_independent_v2${k}`);
+        pushStorage(k);
       } else if (k.startsWith('design/') || k.startsWith('branding/') || k.startsWith('leads/') || k.startsWith('avatars/') || k.startsWith('config/')) {
-        candidates.push(`storage_independent_v2/${k}`);
+        pushStorage(k);
         candidates.push(`apps/web/public/${k}`);
       } else {
         const clean = k.replace(/^\/+/, '');
-        candidates.push(`storage_independent_v2/${clean}`);
-        candidates.push(`storage_independent_v2/design/${clean}`);
-        candidates.push(`storage_independent_v2/leads/${clean}`);
-        candidates.push(`storage_independent_v2/branding/${clean}`);
-        candidates.push(`storage_independent_v2/avatars/${clean}`);
+        pushStorage(clean);
+        pushStorage(`design/${clean}`);
+        pushStorage(`leads/${clean}`);
+        pushStorage(`branding/${clean}`);
+        pushStorage(`avatars/${clean}`);
         candidates.push(`apps/web/public/${clean}`);
       }
-      return candidates;
+      return Array.from(new Set(candidates));
     }
 
     // 1. LeadAttachment
@@ -317,6 +356,7 @@ async function main() {
         handoverAction = 'MANDATORY_HANDOVER';
         reason = `Đang được tham chiếu trực tiếp bởi ${dbRefs.length} bản ghi trong DB (${Array.from(new Set(dbRefs.map((r) => `${r.table}.${r.column}`))).join(', ')})`;
       } else if (
+        file.relPath.startsWith(`${STORAGE_REL_PREFIX}/backups/`) ||
         file.relPath.startsWith('storage_independent_v2/backups/') ||
         file.relPath.startsWith('storage/backups/') ||
         file.relPath.startsWith('storage/pg-migration-artifacts/')
@@ -325,6 +365,7 @@ async function main() {
         handoverAction = 'ARCHIVE_RETENTION';
         reason = 'Bản sao lưu cơ sở dữ liệu (SQLite / PostgreSQL dump) và manifest kiểm toán chuyển đổi';
       } else if (
+        file.relPath.startsWith(`${STORAGE_REL_PREFIX}/config/`) ||
         file.relPath.startsWith('storage_independent_v2/config/') ||
         (file.relPath.startsWith('apps/web/public/') &&
           (codeCorpus.includes(baseName) || file.relPath.includes('/brand/') || file.relPath.includes('/demo-designs/')))
@@ -397,7 +438,8 @@ async function main() {
     const referencedFiles = classifiedFiles.filter((f) => f.category === 'REFERENCED_IN_DB');
     let restoredVerifiedCount = 0;
     for (const rf of referencedFiles) {
-      const srcAbs = path.join(REPO_ROOT, rf.relPath);
+      const physicalMeta = physicalFileByRelPath.get(rf.relPath);
+      const srcAbs = physicalMeta ? physicalMeta.absPath : path.join(REPO_ROOT, rf.relPath);
       const dstAbs = path.join(restoreDir, rf.relPath);
       fs.mkdirSync(path.dirname(dstAbs), { recursive: true });
       fs.copyFileSync(srcAbs, dstAbs);
