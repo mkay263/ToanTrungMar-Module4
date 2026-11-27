@@ -219,16 +219,14 @@ async function seedSyntheticModuleData(usersByEmail, client = getDefaultPrismaCl
 
   const repoRoot = path.resolve(__dirname, '../../..');
   const rawStorageEnv = (process.env.STORAGE_ROOT || '').trim();
-  const normalizedStorageRoot =
-    !rawStorageEnv ||
-      rawStorageEnv === './storage' ||
-      rawStorageEnv === 'storage' ||
-      rawStorageEnv === '.\\storage'
-      ? './storage_independent_v2'
-      : rawStorageEnv;
-  const storageRoot = path.isAbsolute(normalizedStorageRoot)
-    ? normalizedStorageRoot
-    : path.resolve(repoRoot, normalizedStorageRoot);
+  const legacyStorageDir = path.resolve(repoRoot, 'storage_independent_v2');
+  const storageRoot = rawStorageEnv
+    ? path.isAbsolute(rawStorageEnv)
+      ? rawStorageEnv
+      : path.resolve(repoRoot, rawStorageEnv)
+    : fs.existsSync(legacyStorageDir)
+      ? legacyStorageDir
+      : path.resolve(repoRoot, 'storage');
   const leadsStorageDir = path.join(storageRoot, 'leads');
   const designStorageDir = path.join(storageRoot, 'design');
   fs.mkdirSync(leadsStorageDir, { recursive: true });

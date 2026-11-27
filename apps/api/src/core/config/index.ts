@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 const FORBIDDEN_DEFAULT_SECRETS = new Set([
@@ -46,6 +47,13 @@ export function validateRuntimeSecrets(env: NodeJS.ProcessEnv = process.env): {
   };
 }
 
+function resolveWorkspaceRoot(): string {
+  const cwd = process.cwd();
+  return cwd.endsWith(path.join('apps', 'web')) || cwd.endsWith(path.join('apps', 'api'))
+    ? path.resolve(cwd, '../..')
+    : cwd;
+}
+
 export const APP_CONFIG = {
   sessionCookieName: 'tt_v2_indep_session',
   csrfHeaderName: 'x-csrf-token',
@@ -56,29 +64,22 @@ export const APP_CONFIG = {
   defaultLogoUrl: '/brand/logo-toan-trung.png',
   defaultHeroUrl: '/brand/login-hero-led-building.jpg',
   getStorageRoot(): string {
+    const repoRoot = resolveWorkspaceRoot();
     const rawEnv = (process.env.STORAGE_ROOT || '').trim();
-    const raw =
-      !rawEnv || rawEnv === './storage' || rawEnv === 'storage' || rawEnv === '.\\storage'
-        ? './storage_independent_v2'
-        : rawEnv;
-    if (path.isAbsolute(raw)) return raw;
-    const cwd = process.cwd();
-    const repoRoot =
-      cwd.endsWith(path.join('apps', 'web')) || cwd.endsWith(path.join('apps', 'api'))
-        ? path.resolve(cwd, '../..')
-        : cwd;
-    return path.resolve(repoRoot, raw);
+    if (rawEnv) {
+      return path.isAbsolute(rawEnv) ? rawEnv : path.resolve(repoRoot, rawEnv);
+    }
+    const legacyDir = path.resolve(repoRoot, 'storage_independent_v2');
+    if (fs.existsSync(legacyDir)) {
+      return legacyDir;
+    }
+    return path.resolve(repoRoot, 'storage');
   },
   getBackupRoot(): string {
     const rawBackup = (process.env.BACKUP_ROOT || '').trim();
     if (rawBackup) {
       if (path.isAbsolute(rawBackup)) return rawBackup;
-      const cwd = process.cwd();
-      const repoRoot =
-        cwd.endsWith(path.join('apps', 'web')) || cwd.endsWith(path.join('apps', 'api'))
-          ? path.resolve(cwd, '../..')
-          : cwd;
-      return path.resolve(repoRoot, rawBackup);
+      return path.resolve(resolveWorkspaceRoot(), rawBackup);
     }
     return path.join(this.getStorageRoot(), 'backups');
   },

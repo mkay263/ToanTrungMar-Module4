@@ -12,7 +12,20 @@ import type {
 import { APP_CONFIG } from '../config';
 import { recordAuditLog } from '../audit';
 import { bumpDomainRevisions, getOrComputeScopedCache } from '../cache/server-data-cache';
+import { logServerEvent, summarizeError } from '../logging/logger';
 import { validateAndSanitizeImageBuffer } from './image-validator';
+
+function parseCropJsonSafely(raw: string, slot: string): ImageCropConfig | undefined {
+  try {
+    return JSON.parse(raw) as ImageCropConfig;
+  } catch (err) {
+    logServerEvent('warn', 'branding', 'Invalid cropJson ignored for branding asset', {
+      slot,
+      ...summarizeError(err),
+    });
+    return undefined;
+  }
+}
 
 const BRANDING_SETTING_KEYS = [
   'organizationName',
@@ -147,9 +160,8 @@ export async function getPublicBrandingConfig(bypassCache = false): Promise<Publ
       branding.logo.altText = asset.altText || branding.logo.altText;
       branding.logo.coverPosition = (asset.coverPosition as CoverPosition) || 'center';
       if (asset.cropJson) {
-        try {
-          branding.logo.crop = JSON.parse(asset.cropJson);
-        } catch {}
+        const parsedCrop = parseCropJsonSafely(asset.cropJson, 'logo');
+        if (parsedCrop) branding.logo.crop = parsedCrop;
       }
       branding.logo.mimeType = asset.mimeType;
       branding.logo.fileSizeBytes = asset.fileSizeBytes;
@@ -163,9 +175,8 @@ export async function getPublicBrandingConfig(bypassCache = false): Promise<Publ
       branding.loginHero.altText = asset.altText || branding.loginHero.altText;
       branding.loginHero.coverPosition = (asset.coverPosition as CoverPosition) || 'center';
       if (asset.cropJson) {
-        try {
-          branding.loginHero.crop = JSON.parse(asset.cropJson);
-        } catch {}
+        const parsedCrop = parseCropJsonSafely(asset.cropJson, 'login_hero');
+        if (parsedCrop) branding.loginHero.crop = parsedCrop;
       }
       branding.loginHero.mimeType = asset.mimeType;
       branding.loginHero.fileSizeBytes = asset.fileSizeBytes;
