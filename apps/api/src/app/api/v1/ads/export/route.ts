@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { prisma } from '@toantrung/database';
 import { hasBaPermission, isL2Valid, isL3Effective } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { logServerEvent, summarizeError } from '../../../../../core/logging/logger';
 import { bumpDomainRevisions } from '../../../../../core/cache/server-data-cache';
 import { decryptSecret, encryptSecret } from '../../../../../core/security/vault';
@@ -708,6 +708,8 @@ async function ingestGridsIntoAdsDatabase(grids: string[][][]): Promise<{
 export async function POST(request: Request) {
   const auth = await requirePermissionSession(request, 'TRACKING_ADS_OPTIMIZE');
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(request, 'ads_export_post', auth.user.id);
+  if (limited) return limited;
 
   try {
     const contentType = request.headers.get('content-type') || '';

@@ -105,14 +105,15 @@ export async function getM03AdsSeoDashboardSpec(params?: {
     }),
   ]);
   const realAdsCatalogCount = realAdsCatalog.length;
-  const hasAdsToken =
-    Boolean(adsCfg?.developerToken) ||
-    Boolean(
-      googleConn?.connected &&
-        !googleConn.isSandboxDemo &&
-        googleConn.scopes?.some((s) => s.includes('adwords')),
-    ) ||
-    realAdsCatalogCount > 0;
+  const isGoogleOAuthActive = Boolean(
+    googleConn?.connected && !googleConn.isSandboxDemo,
+  );
+  const hasAdsToken = Boolean(
+    isGoogleOAuthActive &&
+      (Boolean(adsCfg?.developerToken) ||
+        Boolean(googleConn?.scopes?.some((s) => s.includes('adwords'))) ||
+        realAdsCatalogCount > 0),
+  );
   const isAdsReadOnly = params?.roleCode === 'ADS';
 
   const gscSites = scope.gscSiteUrls;
@@ -295,16 +296,20 @@ export async function getM03AdsSeoDashboardSpec(params?: {
   const scopedLeads = leads.filter((l) => matchesWebsiteDomain(l.sourceWebsite, scope.selectedWebsite));
   const validLeads = scopedLeads.filter((l) => isL2Valid(l));
 
-  const validAdLeads = validLeads.filter((l) => {
-    const ch = normalizeMarketingChannelDisplay({
-      marketingSource: l.tracking?.marketingSource,
-      utmSource: l.tracking?.utmSource,
-      utmMedium: l.tracking?.utmMedium,
-      gclid: l.tracking?.gclid,
-      contactChannel: l.contactChannel,
-    });
-    return ch === 'Google Ads' || ch === 'Quảng cáo Facebook';
-  });
+  const isPaidAdLeadRecord = (l: (typeof validLeads)[number]) => {
+    const med = (l.tracking?.utmMedium || '').toLowerCase();
+    const src = (l.tracking?.marketingSource || '').toLowerCase();
+    return Boolean(
+      l.tracking?.gclid ||
+        l.contactChannel === 'google_lead_form' ||
+        med === 'cpc' ||
+        med === 'ppc' ||
+        med === 'paid' ||
+        src.includes('google ads') ||
+        src.includes('facebook ads'),
+    );
+  };
+  const validAdLeads = validLeads.filter(isPaidAdLeadRecord);
 
   // C08 & C04: Chỉ tính Lead từ tìm kiếm tự nhiên khi có bằng chứng UTM/marketingSource rõ ràng; không tự suy từ thiếu UTM
   const organicValidLeads = validLeads.filter((l) => {

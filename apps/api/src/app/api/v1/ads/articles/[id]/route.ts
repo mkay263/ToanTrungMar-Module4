@@ -5,7 +5,7 @@ import {
   UpdateSeoArticleDraftSchema,
   WithdrawSeoApprovalSchema,
 } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../../core/http';
 import { requirePermissionSession } from '../../../../../../core/permissions';
 import { bumpDomainRevisions } from '../../../../../../core/cache/server-data-cache';
 import {
@@ -21,6 +21,8 @@ export async function PATCH(
 ) {
   const auth = await requirePermissionSession(req, 'AI_MARKETING_SEO');
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'ads_articles_id__patch', auth.user.id);
+  if (limited) return limited;
 
   const articleId = Number(context.params.id);
   if (!Number.isInteger(articleId) || articleId <= 0) {

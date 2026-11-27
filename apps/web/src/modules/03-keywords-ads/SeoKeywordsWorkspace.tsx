@@ -105,7 +105,7 @@ const SEO_SECTION_META: Record<SeoWorkspaceTab, { title: string; subtitle: strin
   },
   content: {
     title: 'Kế hoạch nội dung',
-    subtitle: 'Bài viết SEO, bản nháp và tiến độ xuất bản',
+    subtitle: 'Bài viết SEO, bản nháp và tiến độ chốt bài nội bộ',
   },
   trends: {
     title: 'Xu hướng thị trường',
@@ -144,8 +144,8 @@ function formatWorkflowStatus(raw: string): string {
   if (upper in SEO_ARTICLE_STATUS_LABELS) {
     return SEO_ARTICLE_STATUS_LABELS[upper];
   }
-  if (raw === 'published') return 'Đã đăng';
-  if (raw === 'approved_scheduled') return 'Đã duyệt - chờ đăng';
+  if (raw === 'published') return 'Đã chốt bài nội bộ';
+  if (raw === 'approved_scheduled') return 'Đã duyệt - chờ chốt bài';
   return 'Bản nháp';
 }
 

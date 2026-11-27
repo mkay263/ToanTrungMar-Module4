@@ -1,6 +1,7 @@
 import { prisma } from '@toantrung/database';
 import type { M03TrendRowDto } from '@toantrung/contracts';
 import { bumpDomainRevisions } from '../../core/cache/server-data-cache';
+import { getVietnamDateParts } from '../../core/reporting-dates';
 
 const SETTING_TRENDS_LIVE_CACHE = 'google_trends_vn_live_cache_v1';
 const SETTING_TRENDS_SERPAPI_KEY = 'google_trends_serpapi_api_key_v1';
@@ -238,16 +239,11 @@ export async function fetchGoogleTrendsVietnamRss(): Promise<M03TrendRowDto[]> {
     const newsHeadline = extractXmlTag(itemXml, 'ht:news_item_title');
     const newsSource = extractXmlTag(itemXml, 'ht:news_item_source');
 
-    let dateYmd = new Date().toISOString().slice(0, 10);
+    let dateYmd = getVietnamDateParts(new Date()).dateStr;
     if (pubDateRaw) {
       const parsed = new Date(pubDateRaw);
       if (!Number.isNaN(parsed.getTime())) {
-        dateYmd = new Intl.DateTimeFormat('en-CA', {
-          timeZone: 'Asia/Ho_Chi_Minh',
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-        }).format(parsed);
+        dateYmd = getVietnamDateParts(parsed).dateStr;
       }
     }
 

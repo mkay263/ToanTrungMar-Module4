@@ -5,6 +5,7 @@ import {
   recordAiUsageAttempt,
 } from '@toantrung/database';
 import { bumpDomainRevisions, getOrComputeScopedCache } from '../../core/cache/server-data-cache';
+import { getVietnamDateParts } from '../../core/reporting-dates';
 import { AiDesignProviderFactory } from '../05-ai-design/providers';
 import {
   containsCustomerPiiInPrompt,
@@ -85,8 +86,8 @@ export async function refreshKeywordDerivedCacheFromCanonicalMetrics(options?: {
 
     if (keywords.length === 0) return;
 
-    const startStr = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const endStr = now.toISOString().slice(0, 10);
+    const startStr = getVietnamDateParts(new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000)).dateStr;
+    const endStr = getVietnamDateParts(now).dateStr;
     const norms = keywords.map((k) => k.keywordNorm).filter(Boolean);
 
     const allMetrics = norms.length > 0
@@ -162,7 +163,7 @@ export async function listKeywordsAndArticlesForUser(user: SessionUserDto): Prom
     domains: ['ads', 'seo_articles', 'seo_reports', 'tracking', 'leads', 'websites'],
     ttlMs: 30_000,
     compute: async () => {
-      const ninetyDaysAgoStr = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const ninetyDaysAgoStr = getVietnamDateParts(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)).dateStr;
 
       const [keywordRows, campaignRows, dailyMetricRows, articleRows] = await Promise.all([
         prisma.seoKeyword.findMany({
@@ -530,8 +531,8 @@ export async function createSeoKeyword(
       cachedAvgPosition:
         input.cachedAvgPosition !== undefined ? input.cachedAvgPosition : null,
       cacheSourceAccountKey: `GADS-TT-01 + https://${input.targetWebsite}`,
-      cacheWindowStartDate: new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10),
-      cacheWindowEndDate: now.toISOString().slice(0, 10),
+      cacheWindowStartDate: getVietnamDateParts(new Date(now.getTime() - 30 * 86400000)).dateStr,
+      cacheWindowEndDate: getVietnamDateParts(now).dateStr,
       cacheRefreshedAt: now,
       trendDirection: input.trendDirection ? dbTrend : 'rising',
       recommendedPublishWindow:
@@ -893,18 +894,18 @@ export async function withdrawSeoArticleApproval(
   }
 }
 
-export async function publishArticleViaWordPressAdapter(article: {
+export async function publishArticleViaWordPressAdapter(_article: {
   id: number;
   title: string;
   slug: string | null;
   metaDescription: string | null;
   contentHtml: string | null;
   targetWebsite: string;
-}): Promise<{ publishedUrl: string; mode: 'LIVE_CMS' | 'SIMULATED_CMS' }> {
-  const slugSafe = article.slug || `bai-viet-${article.id}`;
+}): Promise<{ publishedUrl: null; mode: 'INTERNAL_FINALIZED'; message: string }> {
   return {
-    publishedUrl: `https://${article.targetWebsite}/tin-tuc/${slugSafe}`,
-    mode: 'SIMULATED_CMS',
+    publishedUrl: null,
+    mode: 'INTERNAL_FINALIZED',
+    message: 'Đã chốt bài nội bộ (không tự động đăng lên WordPress)',
   };
 }
 
@@ -918,12 +919,12 @@ export async function publishSeoArticleToTargetWebsite(
   const existing = await prisma.seoArticle.findUnique({ where: { id: articleId } });
   if (!existing) throw new Error('Không tìm thấy bài viết SEO.');
   if (existing.status !== 'approved_scheduled') {
-    throw new Error('Chỉ có thể đẩy bài lên website khi bài viết đang ở trạng thái "Đã duyệt - chờ đăng" (UC05 Bước 6-7).');
+    throw new Error('Chỉ có thể chốt bài nội bộ khi bài viết đang ở trạng thái "Đã duyệt - chờ đăng" (UC05 Bước 6-7).');
   }
 
-  // UC05 A2: Lỗi kết nối Website đích -> giữ nguyên trạng thái Đã duyệt - chờ đăng, ghi lỗi chi tiết
+  // UC05 A2: Cho phép mô phỏng lỗi khi kiểm thử nội bộ
   if (input.simulateWebhookFailure) {
-    const errorMsg = `Kết nối API tới website ${existing.targetWebsite} bị từ chối (HTTP 503 Gateway Timeout). Giữ trạng thái chờ đăng lại (UC05 A2).`;
+    const errorMsg = `Chốt bài nội bộ thất bại do cờ mô phỏng lỗi cho ${existing.targetWebsite}. Giữ trạng thái chờ xử lý lại (UC05 A2).`;
     await prisma.seoArticle.updateMany({
       where: { id: articleId, version: input.expectedVersion },
       data: {
@@ -935,30 +936,14 @@ export async function publishSeoArticleToTargetWebsite(
     throw new Error(errorMsg);
   }
 
-  let publishedUrl = `https://${existing.targetWebsite}/tin-tuc/${existing.slug || `bai-viet-${existing.id}`}`;
-  try {
-    const cmsRes = await publishArticleViaWordPressAdapter(existing);
-    publishedUrl = cmsRes.publishedUrl;
-  } catch (err) {
-    const errorMsg =
-      err instanceof Error ? err.message : `Lỗi kết nối CMS ${existing.targetWebsite}`;
-    await prisma.seoArticle.updateMany({
-      where: { id: articleId, version: input.expectedVersion },
-      data: {
-        publishAttemptCount: { increment: 1 },
-        lastPublishError: errorMsg,
-        version: { increment: 1 },
-      },
-    });
-    throw new Error(errorMsg);
-  }
+  const finalizeRes = await publishArticleViaWordPressAdapter(existing);
 
   const updated = await prisma.seoArticle.updateMany({
     where: { id: articleId, version: input.expectedVersion },
     data: {
       status: 'published',
       publishedAt: new Date(),
-      publishedUrl,
+      publishedUrl: finalizeRes.publishedUrl,
       publishAttemptCount: { increment: 1 },
       lastPublishError: null,
       version: { increment: 1 },
@@ -969,6 +954,10 @@ export async function publishSeoArticleToTargetWebsite(
     throw new ConcurrencyConflictError('SeoArticle', articleId, input.expectedVersion);
   }
 
-  return { publishedUrl };
+  return {
+    publishedUrl: finalizeRes.publishedUrl,
+    mode: finalizeRes.mode,
+    message: finalizeRes.message,
+  };
 }
 
