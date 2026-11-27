@@ -108,6 +108,19 @@ const EVENT_NAME = 'tt-data-sync';
 const busTarget = typeof EventTarget !== 'undefined' ? new EventTarget() : null;
 let broadcastChannel: BroadcastChannel | null = null;
 let channelInitialized = false;
+const broadcastCacheInvalidators = new Set<(domains: SyncDomain[]) => void>();
+
+/**
+ * Đăng ký callback xóa cache cục bộ ngay trước khi phát sự kiện từ BroadcastChannel (tab khác).
+ */
+export function registerBroadcastCacheInvalidator(
+  callback: (domains: SyncDomain[]) => void,
+): () => void {
+  broadcastCacheInvalidators.add(callback);
+  return () => {
+    broadcastCacheInvalidators.delete(callback);
+  };
+}
 
 function dispatchLocalPayload(payload: DataSyncEventPayload): void {
   if (!busTarget || typeof CustomEvent === 'undefined') return;
@@ -124,6 +137,13 @@ function ensureBroadcastChannel(): BroadcastChannel | null {
       broadcastChannel = new BroadcastChannel(CHANNEL_NAME);
       broadcastChannel.addEventListener('message', (msg: MessageEvent<DataSyncEventPayload>) => {
         if (!msg.data || !Array.isArray(msg.data.domains)) return;
+        for (const invalidate of Array.from(broadcastCacheInvalidators)) {
+          try {
+            invalidate(msg.data.domains);
+          } catch {
+            // cache invalidation error must not block broadcast dispatch
+          }
+        }
         dispatchLocalPayload({
           domains: msg.data.domains,
           reason: msg.data.reason,

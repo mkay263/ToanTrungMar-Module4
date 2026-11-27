@@ -1,7 +1,7 @@
 import { prisma } from '@toantrung/database';
-import { hasBaPermission } from '@toantrung/contracts';
+import type { RoleCode } from '@toantrung/contracts';
 import { bumpDomainRevisions } from '../../../../../../core/cache/server-data-cache';
-import { jsonError, jsonSuccess } from '../../../../../../core/http';
+import { enforceMutationRateLimit, jsonError, jsonSuccess } from '../../../../../../core/http';
 import { requireAuthenticatedSession } from '../../../../../../core/permissions';
 import { executeWorkerJobByCode, type WorkerJobCode } from '../../../../../../workers';
 
@@ -15,6 +15,18 @@ const ALLOWLISTED_WORKER_JOBS: readonly WorkerJobCode[] = [
   'SESSION_CLEANUP',
   'ALL_JOBS',
 ] as const;
+
+// Per-jobCode RBAC matrix: enforces UC05 A4 (ADS read-only on SEO) and Admin-only system jobs
+const WORKER_JOB_ALLOWED_ROLES: Record<WorkerJobCode, readonly RoleCode[]> = {
+  D3_SYNC_FULL: ['ADMIN', 'MKT_LEAD', 'ADS'],
+  GCLID_HOURLY_RETRY: ['ADMIN', 'MKT_LEAD', 'ADS'],
+  GOOGLE_LEAD_RECONCILE: ['ADMIN', 'MKT_LEAD', 'ADS'],
+  SEO_SCHEDULED_PUBLISH: ['ADMIN', 'MKT_LEAD'],
+  OVERDUE_QUOTE_REMINDER: ['ADMIN', 'SALES_LEAD'],
+  GMAIL_LEAD_SYNC: ['ADMIN', 'MKT_LEAD', 'SALES_LEAD'],
+  SESSION_CLEANUP: ['ADMIN'],
+  ALL_JOBS: ['ADMIN'],
+};
 
 // In-process execution lock & rate-limit tracker persisted on globalThis across Next.js route chunks
 const globalForWorkerRoute = globalThis as unknown as {
@@ -35,17 +47,8 @@ export async function POST(
   const auth = await requireAuthenticatedSession(req);
   if (!auth.ok) return auth.response;
 
-  const canRunWorker =
-    hasBaPermission(auth.user.roleCode, 'TRACKING_ADS_OPTIMIZE') ||
-    hasBaPermission(auth.user.roleCode, 'SYSTEM_USER_ADMIN');
-
-  if (!canRunWorker) {
-    return jsonError(
-      'FORBIDDEN_PERMISSION',
-      'Tài khoản không có quyền khởi chạy tác vụ đồng bộ nền (Worker).',
-      403
-    );
-  }
+  const limited = enforceMutationRateLimit(req, 'workers_run', auth.user.id);
+  if (limited) return limited;
 
   const rawCode = String(context.params.jobCode || '').trim().toUpperCase() as WorkerJobCode;
   if (!ALLOWLISTED_WORKER_JOBS.includes(rawCode)) {
@@ -53,6 +56,15 @@ export async function POST(
       'WORKER_JOB_NOT_ALLOWLISTED',
       `Mã tác vụ "${rawCode}" không nằm trong danh sách cho phép (${ALLOWLISTED_WORKER_JOBS.join(', ')}).`,
       400
+    );
+  }
+
+  const allowedRoles = WORKER_JOB_ALLOWED_ROLES[rawCode] ?? ['ADMIN'];
+  if (!allowedRoles.includes(auth.user.roleCode)) {
+    return jsonError(
+      'FORBIDDEN_PERMISSION',
+      `Vai trò ${auth.user.roleCode} không được phép khởi chạy tác vụ ${rawCode}.`,
+      403
     );
   }
 

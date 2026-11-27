@@ -468,7 +468,7 @@ export default function ProfilePage() {
             </div>
 
             {/* Clean Table of Department, Direct Manager, Phone, Branch Location, Assigned Roles */}
-            <div className="rounded-xl border border-slate-200/90 overflow-hidden">
+            <div className="rounded-xl border border-slate-200/90 overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <tbody className="divide-y divide-slate-100">
                   <tr className="hover:bg-slate-50/60">

@@ -1208,7 +1208,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             : 'flex-1 w-full px-3 sm:px-4 lg:px-5 py-4 pb-20 md:pb-8 bg-[#F8FAFC] focus:outline-none'
         }
       >
-        <SectionErrorBoundary sectionTitle={currentBreadcrumb}>
+        <SectionErrorBoundary key={pathname} sectionTitle={currentBreadcrumb}>
           {children}
         </SectionErrorBoundary>
       </main>
