@@ -3,10 +3,8 @@ export async function register() {
     if (process.env.NEXT_PHASE === 'phase-production-build') {
       return;
     }
-    if (process.env.NODE_ENV === 'production') {
-      const { validateRuntimeSecrets } = await import('../../api/src/core/config');
-      validateRuntimeSecrets();
-    }
+    const { assertStartupEnvOrThrow } = await import('../../api/src/core/config');
+    assertStartupEnvOrThrow();
     const [
       { ensureGoogleOAuthKeepAliveStarted },
       { ensureGmailAutoSyncPollerStarted },
