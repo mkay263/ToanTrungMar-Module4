@@ -87,16 +87,20 @@ import { subscribeDataSync } from '@/core/http/data-sync-bus';
 import {
   STORAGE_SELECTED_PROJECT_KEY,
   STORAGE_UNIVERSAL_PARAMS_KEY,
-  buildAutoDiscoveredModels,
+  isExplicitImageCommand,
+  isExplicitPosterCommand,
+  isPureConsultQuestion,
   parseAspectRatioValue,
+  parseSmartPastedAiInput,
   resolveAssetUrl,
-  type CustomAiModelRegistryEntry,
   type LeadOpt,
   type ProductOpt,
   type ProjectParameterFormState,
   type ProviderStatusInfo,
   type UniversalUseCaseCategory,
 } from './ai-workspace-helpers';
+import { useAiProviderConfig } from './hooks/useAiProviderConfig';
+import { usePromptLibrary } from './hooks/usePromptLibrary';
 
 export function AiDesignWorkspace() {
   const { user } = useSession();
@@ -107,7 +111,6 @@ export function AiDesignWorkspace() {
   const [requests, setRequests] = useState<DesignRequestItemDto[]>([]);
   const [leadOptions, setLeadOptions] = useState<LeadOpt[]>([]);
   const [productOptions, setProductOptions] = useState<ProductOpt[]>([]);
-  const [providerStatus, setProviderStatus] = useState<ProviderStatusInfo | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<number | null>(null);
 
@@ -120,6 +123,43 @@ export function AiDesignWorkspace() {
   const [uploadingFinalFile, setUploadingFinalFile] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
+
+  const {
+    providerStatus,
+    setProviderStatus,
+    consultantModelName,
+    setConsultantModelName,
+    consultantProviderId,
+    setConsultantProviderId,
+    consultantModelId,
+    setConsultantModelId,
+    selectedProviderId,
+    setSelectedProviderId,
+    selectedModelId,
+    setSelectedModelId,
+    showAiConfigModal,
+    setShowAiConfigModal,
+    aiModalTab,
+    setAiModalTab,
+    setConfigModalProviderId,
+    setConfigEndpointInput,
+    setConfigCustomModelInput,
+    gmailGeminiKeyInput,
+    setGmailGeminiKeyInput,
+    quickCustomEndpoint,
+    setQuickCustomEndpoint,
+    testingAiConnection,
+    testAiResult,
+    setTestAiResult,
+    savingAiConfig,
+    autoDiscoveredModels,
+    hydrateFromProviderStatus,
+    handleQuickConnectGmailGemini,
+  } = useAiProviderConfig({
+    csrfToken: user?.csrfToken,
+    setError,
+    setSuccessToast,
+  });
 
   // Three Prominent Workspace Areas: 'perspective' (Phối cảnh) | 'assistant' (Trợ lý AI) | 'specs' (Thông số)
   const [activeWorkspaceArea, setActiveWorkspaceArea] = useState<'perspective' | 'assistant' | 'specs'>('perspective');
@@ -176,10 +216,7 @@ export function AiDesignWorkspace() {
   >('daylight');
   const [ledBrightnessNits, setLedBrightnessNits] = useState<number>(4500);
 
-  // Dual-AI Chat Consultant Model State (kept separate from Image Generation provider/model)
-  const [consultantModelName, setConsultantModelName] = useState<string>('Chưa kết nối khóa AI (Dựng nội bộ)');
-  const [consultantProviderId, setConsultantProviderId] = useState<AiProviderId>('google_imagen');
-  const [consultantModelId, setConsultantModelId] = useState<string>('gemini-2.5-flash');
+  // Chat Thread & Photo Upload Refs
   const [pendingUserPrompt, setPendingUserPrompt] = useState<string | null>(null);
   const chatThreadRef = useRef<HTMLDivElement>(null);
   const uploadFinalInputRef = useRef<HTMLInputElement>(null);
@@ -188,83 +225,9 @@ export function AiDesignWorkspace() {
   const [uploadingProductPhoto, setUploadingProductPhoto] = useState(false);
   const [attachedProductPhotoIds, setAttachedProductPhotoIds] = useState<string[]>([]);
 
-  // Multi-AI Provider & 2-Tab Hub States ('select_ai' vs 'setting_ai')
-  const [selectedProviderId, setSelectedProviderId] = useState<AiProviderId>('google_imagen');
-  const [selectedModelId, setSelectedModelId] = useState<string>('gemini-2.0-flash-exp-image-generation');
-  const [taoAnhExecStrategy, setTaoAnhExecStrategy] = useState<'smart_hybrid' | 'cloud_direct'>('smart_hybrid');
-  const [showAiConfigModal, setShowAiConfigModal] = useState(false);
-  const [aiModalTab, setAiModalTab] = useState<'select_ai' | 'setting_ai'>('select_ai');
-  const [configModalProviderId, setConfigModalProviderId] = useState<AiProviderId>('google_imagen');
-  const [configApiKeyInput, setConfigApiKeyInput] = useState('');
-  const [configEndpointInput, setConfigEndpointInput] = useState('');
-  const [configCustomModelInput, setConfigCustomModelInput] = useState('');
-  const [autoFallbackToLocal, setAutoFallbackToLocal] = useState(true);
-  const [savingAiConfig, setSavingAiConfig] = useState(false);
-
-  // Quick Gmail Gemini Free Connection & Live Test States
-  const [gmailGeminiKeyInput, setGmailGeminiKeyInput] = useState('');
-  const [quickCustomEndpoint, setQuickCustomEndpoint] = useState('');
-  const [gmailGeminiModelId, setGmailGeminiModelId] = useState('gemini-3.5-flash-lite');
-  const [showGmailKeyPlain, setShowGmailKeyPlain] = useState(false);
-  const [testingAiConnection, setTestingAiConnection] = useState(false);
-  const [testAiResult, setTestAiResult] = useState<{
-    ok: boolean;
-    connected: boolean;
-    providerId: AiProviderId;
-    modelTested: string;
-    latencyMs: number;
-    replyText: string;
-    maskedKey: string | null;
-    discoveredModels?: Array<{ id: string; name: string; badge: string; description: string }>;
-  } | null>(null);
-
-  // Custom Employee-Added AI Models Registry (for future AI models)
-  const [customAiModels, setCustomAiModels] = useState<CustomAiModelRegistryEntry[]>([]);
-
-  // API-Driven Model Registry: ONLY surfaces models from connected API keys, clearly classified by capability
-  const autoDiscoveredModels = useMemo(
-    () =>
-      buildAutoDiscoveredModels({
-        availableProviders: providerStatus?.availableProviders,
-        testResultModels: testAiResult?.discoveredModels,
-        testResultProviderId: testAiResult?.providerId,
-        customAiModels,
-      }),
-    [
-      providerStatus?.availableProviders,
-      testAiResult?.discoveredModels,
-      testAiResult?.providerId,
-      customAiModels,
-    ]
-  );
-  const [newCustomAiName, setNewCustomAiName] = useState('');
-  const [newCustomAiRole, setNewCustomAiRole] = useState<'consultant' | 'image_gen' | 'both'>('both');
-  const [newCustomAiProvider, setNewCustomAiProvider] = useState<AiProviderId>('google_imagen');
-  const [newCustomAiModelId, setNewCustomAiModelId] = useState('');
-  const [newCustomAiKey, setNewCustomAiKey] = useState('');
-  const [newCustomAiEndpoint, setNewCustomAiEndpoint] = useState('');
-
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
-      const savedCustom = window.localStorage.getItem('toantrung_custom_ai_models_v1');
-      if (savedCustom) {
-        const parsed = JSON.parse(savedCustom);
-        if (Array.isArray(parsed)) {
-          // Security hygiene: never persist raw API keys in client localStorage
-          const scrubbed = parsed.map((item: Record<string, unknown>) => {
-            const { apiKey: _droppedKey, ...safeItem } = item;
-            return safeItem;
-          }) as unknown as typeof customAiModels;
-          setCustomAiModels(scrubbed);
-          window.localStorage.setItem('toantrung_custom_ai_models_v1', JSON.stringify(scrubbed));
-        }
-      }
-      const savedStrat = window.localStorage.getItem('toantrung_taoanh_strategy_v1');
-      if (savedStrat === 'smart_hybrid' || savedStrat === 'cloud_direct') {
-        setTaoAnhExecStrategy(savedStrat);
-      }
-
       // Auto-prefill Marketing Brief from Reports / Tracking / SEO AI URL query parameters
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get('fromBrief') === '1') {
@@ -527,104 +490,22 @@ export function AiDesignWorkspace() {
   }, []);
 
   // Prompt Library ("Thư viện lưu trữ các lệnh Prompt") persisted in localStorage
-  const [showPromptLibraryModal, setShowPromptLibraryModal] = useState(false);
-  const [promptLibCategoryFilter, setPromptLibCategoryFilter] = useState<
-    'all' | 'tao_anh' | 'tao_poster' | 'tu_van'
-  >('all');
-  const [newSavedPromptTitle, setNewSavedPromptTitle] = useState('');
-  const [newSavedPromptText, setNewSavedPromptText] = useState('');
-  const [newSavedPromptCat, setNewSavedPromptCat] = useState<'tao_anh' | 'tao_poster' | 'tu_van'>(
-    'tao_anh'
-  );
-  const [editingPromptId, setEditingPromptId] = useState<string | null>(null);
-  const [promptLibrary, setPromptLibrary] = useState<
-    Array<{
-      id: string;
-      title: string;
-      prompt: string;
-      category: 'tao_anh' | 'tao_poster' | 'tu_van';
-      createdAt: string;
-    }>
-  >(() => {
-    const defaultPrompts = [
-      {
-        id: 'tpl-1',
-        title: 'Phối cảnh Màn hình LED Mặt tiền Tòa nhà (Vách cong / Đa giác)',
-        prompt:
-          '@TaoAnh: Ghép màn hình LED Outdoor P4 bo cong ôm sát mặt dựng tòa nhà theo các điểm chạm đã chấm, hiển thị nội dung sắc nét, kèm đường gióng kích thước kỹ thuật (mm) màu xanh',
-        category: 'tao_anh' as const,
-        createdAt: 'Mẫu chuẩn Toàn Trung',
-      },
-      {
-        id: 'tpl-2',
-        title: 'Phối cảnh Màn hình LED Hội trường / Phòng họp Cao cấp',
-        prompt:
-          '@TaoAnh: Ghép màn hình LED Indoor P2.0 siêu mịn vào khung 4 điểm trên vách chính hội trường, viền hợp kim titan mỏng, ánh sáng hắt trần sang trọng, kèm thông số kích thước mm',
-        category: 'tao_anh' as const,
-        createdAt: 'Mẫu chuẩn Toàn Trung',
-      },
-      {
-        id: 'tpl-3',
-        title: 'Bản vẽ Cận cảnh Đường gióng Kỹ thuật (Đơn vị mm)',
-        prompt:
-          '@TaoAnh: Cận cảnh chi tiết màn hình LED tại vị trí chấm điểm kèm đầy đủ đường gióng kích thước chiều ngang, chiều cao, độ cao đáy cách sàn và khoảng cách trụ theo đơn vị mm',
-        category: 'tao_anh' as const,
-        createdAt: 'Mẫu chuẩn Toàn Trung',
-      },
-      {
-        id: 'tpl-4',
-        title: 'Thiết kế Banner / Poster Tuyển sinh & Sự kiện (Tông Đỏ Vàng)',
-        prompt:
-          '@TaoAnhPoster: Thiết kế Banner LED quảng cáo tông đỏ vàng rực rỡ, bố cục hiện đại, tiêu đề lớn nổi bật ở trung tâm, kèm thông tin ưu đãi và hotline bên dưới',
-        category: 'tao_poster' as const,
-        createdAt: 'Mẫu chuẩn Toàn Trung',
-      },
-      {
-        id: 'tpl-5',
-        title: 'Thiết kế Poster Doanh nghiệp / Showroom Công nghệ (Xanh Navy)',
-        prompt:
-          '@TaoAnhPoster: Thiết kế Poster màn hình LED 16:9 phong cách công nghệ cao cấp tông xanh dương đậm & trắng, hiệu ứng ánh sáng LED hiện đại, tôn vinh thương hiệu Toàn Trung',
-        category: 'tao_poster' as const,
-        createdAt: 'Mẫu chuẩn Toàn Trung',
-      },
-      {
-        id: 'tpl-6',
-        title: 'Phân tích Ảnh khảo sát & Đề xuất Cấu hình Cabinet ($0)',
-        prompt:
-          'Phân tích ảnh công trình hiện tại và các điểm chạm đã chấm, tư vấn khoảng cách nhìn, độ phân giải, số lượng cabinet tối ưu và viết sẵn câu lệnh @TaoAnh',
-        category: 'tu_van' as const,
-        createdAt: 'Mẫu chuẩn Toàn Trung',
-      },
-    ];
-    if (typeof window === 'undefined') return defaultPrompts;
-    try {
-      const saved = window.localStorage.getItem('tt_studio_prompt_library_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // ignore storage error
-    }
-    return defaultPrompts;
-  });
-
-  const savePromptLibraryToStorage = (
-    nextList: Array<{
-      id: string;
-      title: string;
-      prompt: string;
-      category: 'tao_anh' | 'tao_poster' | 'tu_van';
-      createdAt: string;
-    }>
-  ) => {
-    setPromptLibrary(nextList);
-    try {
-      window.localStorage.setItem('tt_studio_prompt_library_v1', JSON.stringify(nextList));
-    } catch {
-      // ignore storage error
-    }
-  };
+  const {
+    showPromptLibraryModal,
+    setShowPromptLibraryModal,
+    promptLibCategoryFilter,
+    setPromptLibCategoryFilter,
+    newSavedPromptTitle,
+    setNewSavedPromptTitle,
+    newSavedPromptText,
+    setNewSavedPromptText,
+    newSavedPromptCat,
+    setNewSavedPromptCat,
+    editingPromptId,
+    setEditingPromptId,
+    promptLibrary,
+    savePromptLibraryToStorage,
+  } = usePromptLibrary();
 
   // Custom Aesthetic Web Confirm & Input Modals (replaces native window.confirm / window.prompt)
   const [confirmModal, setConfirmModal] = useState<{
@@ -762,53 +643,7 @@ export function AiDesignWorkspace() {
         setRequests(list);
         setLeadOptions(data.leadOptions || []);
         setProductOptions(data.productOptions || []);
-        setProviderStatus(data.providerStatus || null);
-        if (data.providerStatus && !silent) {
-          const defPid = data.providerStatus.defaultProviderId || data.providerStatus.provider || 'google_imagen';
-          setSelectedProviderId(defPid);
-          setConfigModalProviderId(defPid);
-          const defModel = data.providerStatus.defaultModelId || data.providerStatus.activeModel || 'imagen-3.0-generate-002';
-          setSelectedModelId(defModel);
-          const isImageOnlyId = (id: string) =>
-            /image|imagen|dall-e|nano-banana|flux|sd3|sdxl/i.test(id);
-          const googleProv = data.providerStatus.availableProviders?.find(
-            (p) => p.providerId === 'google_imagen' && p.hasApiKey
-          );
-          const customProv = data.providerStatus.availableProviders?.find(
-            (p) => (p.providerId === 'custom_endpoint' || p.providerId === 'openai_dalle') && p.hasApiKey
-          );
-          if (!data.providerStatus.isConfigured && !googleProv && !customProv) {
-            setConsultantModelName('Chưa kết nối khóa AI (Dựng nội bộ)');
-          } else if (googleProv) {
-            const googleChatModel =
-              googleProv.models?.find((m) => !isImageOnlyId(m.id))?.id ||
-              (googleProv.activeModel && !isImageOnlyId(googleProv.activeModel)
-                ? googleProv.activeModel
-                : 'gemini-2.5-flash');
-            setConsultantProviderId('google_imagen');
-            setConsultantModelId(googleChatModel);
-            setConsultantModelName(`Google ${googleChatModel}`);
-          } else if (customProv) {
-            const customChatModel =
-              customProv.models?.find((m) => !isImageOnlyId(m.id))?.id || 'gpt-4o-mini';
-            setConsultantProviderId(customProv.providerId);
-            setConsultantModelId(customChatModel);
-            setConsultantModelName(customProv.providerName || customChatModel);
-          } else if (!isImageOnlyId(defModel)) {
-            setConsultantProviderId(defPid);
-            setConsultantModelId(defModel);
-            setConsultantModelName(data.providerStatus.providerName || defModel);
-          } else {
-            setConsultantProviderId(defPid);
-            setConsultantModelName(data.providerStatus.providerName || defModel);
-          }
-          setAutoFallbackToLocal(data.providerStatus.autoFallbackToLocal ?? true);
-          const activeCat = data.providerStatus.availableProviders?.find((p) => p.providerId === defPid);
-          if (activeCat) {
-            setConfigEndpointInput(activeCat.apiEndpoint || '');
-            setConfigCustomModelInput(activeCat.activeModel || '');
-          }
-        }
+        hydrateFromProviderStatus(data.providerStatus, silent);
 
         if (list.length > 0) {
           let targetId = preferredProjectId ?? selectedId;
@@ -2338,21 +2173,11 @@ export function AiDesignWorkspace() {
     const trimmed = rawText.trim();
     if (!trimmed || submitting || preparingPreview || piiAlert) return;
 
-    const isExplicitPosterTag =
-      /^\s*@(?:banner|baneer|tao[\s_-]*banner|tạo[\s_-]*banner|tao[\s_-]*anh[\s_-]*banner|tao[\s_-]*anh[\s_-]*poster|tạo[\s_-]*ảnh[\s_-]*poster|tao[\s_-]*poster|tạo[\s_-]*poster|poster)(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i.test(
-        trimmed
-      );
-    const hasTaoAnhTag =
-      isExplicitPosterTag ||
-      /^\s*@(?:tao[\s_-]*anh|tạo[\s_-]*ảnh|taoj[\s_-]*anh|draw|render)(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i.test(
-        trimmed
-      );
+    const isExplicitPosterTag = isExplicitPosterCommand(trimmed);
+    const hasTaoAnhTag = isExplicitImageCommand(trimmed);
 
     // Avoid triggering iterative prompt refinement if user asks a pure consultation question
-    const isPureQuestionOrConsult =
-      !hasTaoAnhTag &&
-      !forceImageMode &&
-      /^(?:phân\s*tích|tư\s*vấn|cho\s*(?:tôi|mình)\s*hỏi|hỏi\s*thêm|giải\s*thích)/i.test(trimmed);
+    const isPureQuestionOrConsult = !forceImageMode && isPureConsultQuestion(trimmed);
 
     // Strict explicit trigger: normal chat ALWAYS goes to the live Chat LLM API (`consultant_free`).
     // Only switch to the image generation model when the user sends `@taoanh` / `@tao anh` / `@banner` or clicks an explicit image button (`forceImageMode`).
@@ -3036,336 +2861,6 @@ export function AiDesignWorkspace() {
     } finally {
       setSubmitting(false);
     }
-  };
-
-  // Save Multi-AI Provider Configuration & Switch Default AI Engine
-  const handleSaveAiProviderConfig = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingAiConfig(true);
-    setError(null);
-    try {
-      const targetCat = providerStatus?.availableProviders?.find(
-        (p) => p.providerId === configModalProviderId
-      );
-      const effectiveModel =
-        configCustomModelInput.trim() ||
-        targetCat?.activeModel ||
-        targetCat?.models[0]?.id ||
-        'imagen-3.0-generate-002';
-
-      const res = await apiRequest<{ ok: boolean; providerStatus: ProviderStatusInfo }>(
-        '/api/v1/design',
-        {
-          method: 'POST',
-          csrfToken: user?.csrfToken,
-          body: {
-            action: 'configure_ai_providers',
-            defaultProviderId: configModalProviderId,
-            defaultModelId: effectiveModel,
-            autoFallbackToLocal,
-            providerConfig: {
-              providerId: configModalProviderId,
-              apiKey: configApiKeyInput.trim() ? configApiKeyInput.trim() : undefined,
-              apiEndpoint: configEndpointInput.trim() ? configEndpointInput.trim() : undefined,
-              activeModel: effectiveModel,
-            },
-          },
-        }
-      );
-
-      if (res.providerStatus) {
-        setProviderStatus(res.providerStatus);
-        setSelectedProviderId(configModalProviderId);
-        setSelectedModelId(effectiveModel);
-      }
-      setConfigApiKeyInput('');
-      setShowAiConfigModal(false);
-      setSuccessToast(
-        `Đã chuyển đổi & lưu cấu hình AI Engine sang "${targetCat?.providerName || configModalProviderId}" (${effectiveModel}).`
-      );
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể lưu cấu hình Đa AI.');
-    } finally {
-      setSavingAiConfig(false);
-    }
-  };
-
-  // Helper: auto-extract API key + optional Gateway URL if user pastes multi-line env/config text
-  const parseSmartPastedAiInput = (rawText: string): { key: string; url?: string } => {
-    const text = rawText.trim();
-    if (!text) return { key: '' };
-    const urlMatch = text.match(/https?:\/\/[^\s"'`,;]+/i);
-    const keyMatch = text.match(/\b(?:AIza[0-9A-Za-z\-_]{20,}|AQ\.[0-9A-Za-z\-_.]{20,}|sk-(?:proj-|svcacct-|or-|ant-)?[0-9A-Za-z\-_]{16,}|gsk_[0-9A-Za-z\-_]{16,}|xai-[0-9A-Za-z\-_]{16,})\b/);
-    if (urlMatch && keyMatch) {
-      return {
-        key: keyMatch[0],
-        url: urlMatch[0].replace(/[),.;'"]+$/, ''),
-      };
-    }
-    return { key: text };
-  };
-
-  // Auto-detect provider from any pasted API Key & read all classified models supported by that Key
-  const handleQuickConnectGmailGemini = async () => {
-    const parsedSmart = parseSmartPastedAiInput(gmailGeminiKeyInput);
-    const trimmedKey = parsedSmart.key.trim();
-    let cleanEndpoint = (quickCustomEndpoint.trim() || parsedSmart.url || '').trim();
-    if (cleanEndpoint) {
-      cleanEndpoint = cleanEndpoint
-        .replace(/\.+$/, '')
-        .replace(/\/images\/generations\/?$/i, '')
-        .replace(/\/chat\/completions\/?$/i, '')
-        .replace(/\/models\/?$/i, '')
-        .replace(/\/$/, '');
-    }
-
-    // Hint initial provider by key prefix, while leaving apiEndpoint blank when user didn't enter one
-    // so backend automatically probes OpenAI + configured gateways + saved relays + OpenRouter + DeepSeek in parallel.
-    let detectedPid: AiProviderId = selectedProviderId || 'google_imagen';
-    if (trimmedKey) {
-      if (trimmedKey.startsWith('AIza') || trimmedKey.startsWith('AQ.')) {
-        detectedPid = 'google_imagen';
-      } else if (
-        trimmedKey.startsWith('sk-or-') ||
-        trimmedKey.startsWith('gsk_') ||
-        trimmedKey.startsWith('xai-') ||
-        Boolean(cleanEndpoint)
-      ) {
-        detectedPid = cleanEndpoint && /generativelanguage\.googleapis\.com/i.test(cleanEndpoint)
-          ? 'google_imagen'
-          : cleanEndpoint && /^https:\/\/api\.openai\.com/i.test(cleanEndpoint)
-            ? 'openai_dalle'
-            : 'custom_endpoint';
-      } else if (trimmedKey.startsWith('sk-')) {
-        detectedPid = 'openai_dalle';
-      }
-    }
-
-    const anyConnectedCat = providerStatus?.availableProviders?.find(
-      (p) => p.providerId !== 'local_sandbox' && p.hasApiKey
-    );
-    if (!trimmedKey && !anyConnectedCat?.hasApiKey) {
-      setError(
-        'Vui lòng dán mã API Key (Google AIza..., OpenAI sk-..., OpenRouter sk-or-... hoặc Key Proxy/Relay) vào ô bên dưới để hệ thống tự nhận diện!'
-      );
-      return;
-    }
-
-    setTestingAiConnection(true);
-    setTestAiResult(null);
-    setError(null);
-    try {
-      const testRes = await apiRequest<{
-        ok: boolean;
-        connected: boolean;
-        providerId: AiProviderId;
-        modelTested: string;
-        latencyMs: number;
-        replyText: string;
-        maskedKey: string | null;
-        discoveredModels?: Array<{ id: string; name: string; badge: string; description: string }>;
-        providerStatus?: ProviderStatusInfo;
-      }>('/api/v1/design', {
-        method: 'POST',
-        csrfToken: user?.csrfToken,
-        body: {
-          action: 'test_ai_connection',
-          providerId: detectedPid,
-          apiKey: trimmedKey || undefined,
-          apiEndpoint: cleanEndpoint || undefined,
-          modelId: consultantModelId || gmailGeminiModelId,
-        },
-      });
-
-      setTestAiResult(testRes);
-
-      if (testRes.connected) {
-        const finalPid = testRes.providerId || detectedPid;
-        const verifiedModel =
-          testRes.modelTested || consultantModelId || 'gemini-3.5-flash-lite';
-        if (testRes.providerStatus) {
-          setProviderStatus(testRes.providerStatus);
-        } else {
-          const saveRes = await apiRequest<{ ok: boolean; providerStatus: ProviderStatusInfo }>(
-            '/api/v1/design',
-            {
-              method: 'POST',
-              csrfToken: user?.csrfToken,
-              body: {
-                action: 'configure_ai_providers',
-                defaultProviderId: finalPid,
-                defaultModelId: verifiedModel,
-                autoFallbackToLocal: true,
-                providerConfig: {
-                  providerId: finalPid,
-                  apiKey: trimmedKey || undefined,
-                  activeModel: verifiedModel,
-                },
-              },
-            }
-          );
-          if (saveRes.providerStatus) {
-            setProviderStatus(saveRes.providerStatus);
-          }
-        }
-        const discoveredCount = testRes.discoveredModels?.length || 0;
-        const foundModelObj = testRes.discoveredModels?.find((m) => m.id === verifiedModel);
-        setSelectedProviderId(finalPid);
-        setConfigModalProviderId(finalPid);
-        setSelectedModelId(verifiedModel);
-        setConsultantProviderId(finalPid);
-        setConsultantModelId(verifiedModel);
-        setConsultantModelName(foundModelObj?.name || verifiedModel);
-        setGmailGeminiKeyInput('');
-        setSuccessToast(
-          discoveredCount > 0
-            ? `Đã tự động nhận diện API & phân loại ${discoveredCount} Model! Đang dùng: ${foundModelObj?.name || verifiedModel}.`
-            : `Đã kết nối thành công API (${verifiedModel} · ${testRes.latencyMs}ms)!`
-        );
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Lỗi kiểm tra kết nối & đọc danh sách Model AI.');
-    } finally {
-      setTestingAiConnection(false);
-    }
-  };
-
-  // Test connection & auto-read models for any selected provider
-  const handleTestProviderKey = async (
-    targetPid: AiProviderId,
-    rawKey: string,
-    rawEndpoint: string,
-    rawModel: string
-  ) => {
-    setTestingAiConnection(true);
-    setTestAiResult(null);
-    setError(null);
-    try {
-      const testRes = await apiRequest<{
-        ok: boolean;
-        connected: boolean;
-        providerId: AiProviderId;
-        modelTested: string;
-        latencyMs: number;
-        replyText: string;
-        maskedKey: string | null;
-        discoveredModels?: Array<{ id: string; name: string; badge: string; description: string }>;
-        providerStatus?: ProviderStatusInfo;
-      }>('/api/v1/design', {
-        method: 'POST',
-        csrfToken: user?.csrfToken,
-        body: {
-          action: 'test_ai_connection',
-          providerId: targetPid,
-          apiKey: rawKey.trim() || undefined,
-          apiEndpoint: rawEndpoint.trim() || undefined,
-          modelId: rawModel.trim() || undefined,
-        },
-      });
-      setTestAiResult(testRes);
-      if (testRes.providerStatus) {
-        setProviderStatus(testRes.providerStatus);
-      }
-      if (testRes.discoveredModels && testRes.discoveredModels.length > 0) {
-        const firstId = testRes.modelTested || testRes.discoveredModels[0].id;
-        setNewCustomAiModelId(firstId);
-        if (!newCustomAiName.trim()) {
-          setNewCustomAiName(testRes.discoveredModels[0].name);
-        }
-        setSuccessToast(
-          `Đã tự động đọc ${testRes.discoveredModels.length} Model từ con AI (${targetPid})!`
-        );
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể đọc danh sách Model từ AI.');
-    } finally {
-      setTestingAiConnection(false);
-    }
-  };
-
-  // Save a new Custom AI Model added by staff for future extensibility
-  const handleAddCustomAiModel = async () => {
-    if (!newCustomAiName.trim() || !newCustomAiModelId.trim()) {
-      setError('Vui lòng nhập Tên hiển thị Con AI và Mã Model ID (VD: gemini-2.5-pro-exp).');
-      return;
-    }
-    const rawKeyOnce = newCustomAiKey.trim();
-    // Never persist raw API keys into client localStorage state
-    const newItem = {
-      id: `staff-ai-${Date.now()}`,
-      name: newCustomAiName.trim(),
-      role: newCustomAiRole,
-      providerId: newCustomAiProvider,
-      modelId: newCustomAiModelId.trim(),
-      apiEndpoint: newCustomAiEndpoint.trim() || undefined,
-      badge:
-        newCustomAiRole === 'consultant'
-          ? 'Tư vấn $0'
-          : newCustomAiRole === 'image_gen'
-            ? '@TaoAnh'
-            : 'Đa năng 2-in-1',
-      createdAt: new Date().toLocaleDateString('vi-VN'),
-    };
-    const nextList = [newItem, ...customAiModels];
-    setCustomAiModels(nextList);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('toantrung_custom_ai_models_v1', JSON.stringify(nextList));
-    }
-
-    // If user also provided an API Key or Endpoint for this provider, sync to backend (server-only storage)
-    if (rawKeyOnce || newItem.apiEndpoint) {
-      try {
-        const res = await apiRequest<{ ok: boolean; providerStatus: ProviderStatusInfo }>(
-          '/api/v1/design',
-          {
-            method: 'POST',
-            csrfToken: user?.csrfToken,
-            body: {
-              action: 'configure_ai_providers',
-              defaultProviderId: newItem.providerId,
-              defaultModelId: newItem.modelId,
-              autoFallbackToLocal: true,
-              providerConfig: {
-                providerId: newItem.providerId,
-                apiKey: rawKeyOnce || undefined,
-                apiEndpoint: newItem.apiEndpoint,
-                activeModel: newItem.modelId,
-              },
-            },
-          }
-        );
-        if (res.providerStatus) setProviderStatus(res.providerStatus);
-      } catch {
-        // non-fatal
-      }
-    }
-
-    // Auto-select the newly added AI
-    if (newItem.role === 'consultant' || newItem.role === 'both') {
-      setConsultantModelName(`${newItem.name} (${newItem.modelId})`);
-      setConsultantModelId(newItem.modelId);
-    }
-    if (newItem.role === 'image_gen' || newItem.role === 'both') {
-      setSelectedProviderId(newItem.providerId);
-      setSelectedModelId(newItem.modelId);
-    }
-
-    setNewCustomAiName('');
-    setNewCustomAiModelId('');
-    setNewCustomAiKey('');
-    setNewCustomAiEndpoint('');
-    setSuccessToast(
-      `Đã thêm Con AI mới "${newItem.name}" (${newItem.modelId}) và kích hoạt vào danh sách chọn AI của nhân viên!`
-    );
-  };
-
-  const handleDeleteCustomAiModel = (id: string) => {
-    const nextList = customAiModels.filter((m) => m.id !== id);
-    setCustomAiModels(nextList);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('toantrung_custom_ai_models_v1', JSON.stringify(nextList));
-    }
-    setSuccessToast('Đã xoá Model AI tùy chỉnh khỏi danh sách.');
   };
 
   // Export & Print A4 Technical Proposal Dossier (Hồ sơ Phương án Kỹ thuật & Phối cảnh 3D LED Toàn Trung)

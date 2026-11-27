@@ -225,7 +225,7 @@ export const WebhookLeadIntakeSchema = z.object({
   hcmDistrict: z.string().trim().max(100).optional().nullable(),
   province: z.string().trim().max(100).optional().nullable(),
   installationAddress: z.string().trim().max(500).optional().nullable(),
-  productCodes: z.array(z.string().trim()).optional(),
+  productCodes: z.array(z.string().trim().max(100)).max(50).optional(),
   note: z.string().trim().max(2000).optional().nullable(),
   tracking: z
     .object({
@@ -257,7 +257,7 @@ export type DeclareExternalCampaignDto = z.infer<typeof DeclareExternalCampaignS
 
 export const TriggerPlatformSyncSchema = z.object({
   scheduleSlot: z.enum(['FULL_0200', 'LIGHT_1100', 'LIGHT_1700', 'MANUAL_RETRY']).default('MANUAL_RETRY'),
-  platforms: z.array(z.enum(MARKETING_PLATFORMS)).optional(),
+  platforms: z.array(z.enum(MARKETING_PLATFORMS)).max(20).optional(),
   runGclidResolution: z.boolean().default(true),
   runReconciliation: z.boolean().default(true),
 });

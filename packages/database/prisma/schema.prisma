@@ -8,6 +8,6 @@ generator client {
 // Production architecture targets PostgreSQL with a single shared migration history.
 datasource db {
   provider = "sqlite"
-  url      = "file:./independent_v2.db"
+  url      = env("DATABASE_URL")
 }
 

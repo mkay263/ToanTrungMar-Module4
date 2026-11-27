@@ -17,6 +17,7 @@ import type {
   DesignChatMessageDto,
   DesignPromptPreviewDto,
 } from '@toantrung/contracts';
+import { EXPLICIT_POSTER_CMD_RE, EXPLICIT_SCENE_CMD_RE } from './ai-workspace-helpers';
 
 export interface StudioChatThreadProps {
   chatThreadRef: React.RefObject<HTMLDivElement>;
@@ -49,10 +50,8 @@ export interface StudioChatThreadProps {
   onSaveFinishedVersion: (ver: DesignAssetVersionItemDto) => void;
 }
 
-const POSTER_CMD_RE =
-  /^\s*@(?:banner|baneer|tao[\s_-]*banner|tạo[\s_-]*banner|tao[\s_-]*anh[\s_-]*banner|tao[\s_-]*anh[\s_-]*poster|tạo[\s_-]*ảnh[\s_-]*poster|tao[\s_-]*poster|tạo[\s_-]*poster|poster)(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i;
-const TAO_ANH_CMD_RE =
-  /^\s*@(?:tao[\s_-]*anh|tạo[\s_-]*ảnh|taoj[\s_-]*anh|draw|render)(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i;
+const POSTER_CMD_RE = EXPLICIT_POSTER_CMD_RE;
+const TAO_ANH_CMD_RE = EXPLICIT_SCENE_CMD_RE;
 
 function stripRawCommandPrefix(text: string): {
   tag: 'banner' | 'perspective' | null;

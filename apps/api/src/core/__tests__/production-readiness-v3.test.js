@@ -333,3 +333,25 @@ test('F01/F02/F03: Server-side auth middleware, stale cookie cleanup, branded 40
   assert.match(setCookie, /tt_v2_indep_session=;/);
   assert.match(setCookie, /Max-Age=0/i);
 });
+
+test('A2: APP_CONFIG.getStorageRoot honors explicit STORAGE_ROOT and preserves legacy storage fallback when unset', () => {
+  const { APP_CONFIG } = require('../config');
+  const prevStorage = process.env.STORAGE_ROOT;
+  try {
+    process.env.STORAGE_ROOT = './storage';
+    assert.equal(APP_CONFIG.getStorageRoot(), path.resolve(V2_ROOT, 'storage'));
+
+    const customAbs = path.join(os.tmpdir(), 'toantrung-custom-storage');
+    process.env.STORAGE_ROOT = customAbs;
+    assert.equal(APP_CONFIG.getStorageRoot(), customAbs);
+
+    delete process.env.STORAGE_ROOT;
+    const expectedDefault = fs.existsSync(path.join(V2_ROOT, 'storage_independent_v2'))
+      ? path.join(V2_ROOT, 'storage_independent_v2')
+      : path.join(V2_ROOT, 'storage');
+    assert.equal(APP_CONFIG.getStorageRoot(), expectedDefault);
+  } finally {
+    if (prevStorage === undefined) delete process.env.STORAGE_ROOT;
+    else process.env.STORAGE_ROOT = prevStorage;
+  }
+});

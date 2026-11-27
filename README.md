@@ -12,6 +12,15 @@ npm run db:seed
 npm run dev        # http://localhost:3000
 ```
 
+## Kiểm thử & Governance
+
+```bash
+npm test                                  # Chạy toàn bộ bộ test lõi (test:core)
+npm run typecheck                         # Kiểm tra kiểu TypeScript cả 4 workspace
+npm run check:docs                        # Kiểm tra link Markdown, UTF-8, JSON
+npm run check:scope -- --module 01-leads  # Kiểm tra phạm vi sửa đổi theo module
+```
+
 
 ## Cấu trúc
 
