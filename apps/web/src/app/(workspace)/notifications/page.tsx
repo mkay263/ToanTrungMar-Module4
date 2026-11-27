@@ -23,6 +23,7 @@ import {
 import { useSession } from '@/core/session/SessionContext';
 import { apiRequest } from '@/core/http/client';
 import { subscribeDataSync } from '@/core/http/data-sync-bus';
+import { formatVnDate } from '@/core/format/date';
 import { SafeHtmlRenderer } from '@/components/common/SafeHtmlRenderer';
 
 type DepartmentScopeCode =
@@ -67,7 +68,7 @@ function getRelativeTimeVi(isoDate: string): string {
   if (diffHours < 24) return `${diffHours} giờ trước`;
   const diffDays = Math.floor(diffHours / 24);
   if (diffDays <= 7) return `${diffDays} ngày trước`;
-  return new Date(isoDate).toLocaleDateString('vi-VN');
+  return formatVnDate(isoDate);
 }
 
 export default function NotificationsPage() {
@@ -197,7 +198,7 @@ export default function NotificationsPage() {
       const ov = reportData.overview;
       const mkt = reportData.marketingSummary;
       const dsn = reportData.designSummary;
-      const todayStr = new Date().toLocaleDateString('vi-VN');
+      const todayStr = formatVnDate(new Date());
 
       if (canSendFullReport) {
         setReportTitle(

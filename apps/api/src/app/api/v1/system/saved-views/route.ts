@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { prisma } from '@toantrung/database';
 import type { RoleCode } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { requireAuthenticatedSession } from '../../../../../core/permissions';
 
 export const dynamic = 'force-dynamic';
@@ -112,6 +112,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requireAuthenticatedSession(req, { requireCsrf: true });
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'system_saved_views_post', auth.user.id);
+  if (limited) return limited;
 
   let body: { name?: string; filters?: SavedSmartViewDto['filters'] };
   try {
@@ -168,6 +170,8 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   const auth = await requireAuthenticatedSession(req, { requireCsrf: true });
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'system_saved_views_delete', auth.user.id);
+  if (limited) return limited;
 
   const url = new URL(req.url);
   const targetId = (url.searchParams.get('id') || '').trim();

@@ -56,9 +56,18 @@ export function checkRateLimit(key: string, maxRequests = 20, windowMs = 60_000)
 }
 
 export function getClientIp(req: Request): string {
+  // Prefer platform-set single-value headers that clients cannot spoof behind Render/Cloudflare proxies.
+  // For x-forwarded-for, take the rightmost proxy-appended hop rather than the spoofable leftmost entry.
+  const forwardedChain = (req.headers.get('x-forwarded-for') || '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean);
   const raw =
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    req.headers.get('x-render-client-ip')?.trim() ||
+    req.headers.get('cf-connecting-ip')?.trim() ||
+    req.headers.get('true-client-ip')?.trim() ||
     req.headers.get('x-real-ip')?.trim() ||
+    forwardedChain[forwardedChain.length - 1] ||
     '127.0.0.1';
   const cleaned = raw.replace(/[^\da-fA-F.:]/g, '').slice(0, 64);
   return cleaned || '127.0.0.1';

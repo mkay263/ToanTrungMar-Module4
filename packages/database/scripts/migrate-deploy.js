@@ -7,12 +7,20 @@ const defaultDbFile = path.resolve(__dirname, '../prisma/independent_v2.db').rep
 const defaultDbUrl = defaultDbFile.startsWith('/') ? `file://${defaultDbFile}` : `file:${defaultDbFile}`;
 
 function resolveTargetDatabase() {
+  const explicitDirectPostgresUrl =
+    process.env.DIRECT_URL && /^postgres(ql)?:\/\//i.test(process.env.DIRECT_URL)
+      ? process.env.DIRECT_URL
+      : process.env.PG_DIRECT_URL && /^postgres(ql)?:\/\//i.test(process.env.PG_DIRECT_URL)
+        ? process.env.PG_DIRECT_URL
+        : null;
+
   const explicitPostgresUrl =
-    process.env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(process.env.DATABASE_URL)
+    explicitDirectPostgresUrl ||
+    (process.env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(process.env.DATABASE_URL)
       ? process.env.DATABASE_URL
       : process.env.USE_POSTGRES_TRIAL === '1' && process.env.PG_DATABASE_URL
         ? process.env.PG_DATABASE_URL
-        : null;
+        : null);
 
   const targetDbUrl =
     explicitPostgresUrl ||
@@ -22,7 +30,7 @@ function resolveTargetDatabase() {
       ? process.env.DATABASE_URL
       : defaultDbUrl);
 
-  return { explicitPostgresUrl, targetDbUrl };
+  return { explicitPostgresUrl, targetDbUrl, usingDirectUrl: Boolean(explicitDirectPostgresUrl) };
 }
 
 function ensureSqliteParentDir(dbUrl) {
@@ -86,14 +94,19 @@ function translateSqliteDdlToPostgres(sqlStatement) {
   return stmt;
 }
 
+const PG_MIGRATION_ADVISORY_LOCK_KEY = 7261042026;
+
 async function deployCoordinatedMigrations() {
   const { isPostgres, prisma } = createMigratePrismaClient();
   const migrationsRoot = isPostgres
     ? path.resolve(__dirname, '../prisma-postgres/migrations')
     : path.resolve(__dirname, '../prisma/migrations');
 
+  let advisoryLockAcquired = false;
   try {
     if (isPostgres) {
+      await prisma.$executeRawUnsafe(`SELECT pg_advisory_lock(${PG_MIGRATION_ADVISORY_LOCK_KEY})`);
+      advisoryLockAcquired = true;
       await prisma.$executeRawUnsafe(`
         CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
           "id"                  TEXT PRIMARY KEY NOT NULL,
@@ -147,29 +160,34 @@ async function deployCoordinatedMigrations() {
       const statements = splitSqlStatements(sqlContent);
 
       console.log(
-        `[migrate:deploy:${isPostgres ? 'postgresql' : 'sqlite'}] Đang áp dụng ${dirName} (${statements.length} câu lệnh DDL)...`,
+        `[migrate:deploy:${isPostgres ? 'postgresql' : 'sqlite'}] Đang áp dụng ${dirName} (${statements.length} câu lệnh DDL trong transaction)...`,
       );
-      for (const stmt of statements) {
-        await prisma.$executeRawUnsafe(stmt);
-      }
+      await prisma.$transaction(
+        async (tx) => {
+          for (const stmt of statements) {
+            await tx.$executeRawUnsafe(stmt);
+          }
 
-      if (isPostgres) {
-        await prisma.$executeRawUnsafe(
-          `INSERT INTO "_prisma_migrations" ("id", "checksum", "finished_at", "migration_name", "applied_steps_count") VALUES ($1, $2, CURRENT_TIMESTAMP, $3, $4)`,
-          crypto.randomUUID(),
-          checksum,
-          dirName,
-          statements.length,
-        );
-      } else {
-        await prisma.$executeRawUnsafe(
-          `INSERT INTO "_prisma_migrations" ("id", "checksum", "finished_at", "migration_name", "applied_steps_count") VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?)`,
-          crypto.randomUUID(),
-          checksum,
-          dirName,
-          statements.length,
-        );
-      }
+          if (isPostgres) {
+            await tx.$executeRawUnsafe(
+              `INSERT INTO "_prisma_migrations" ("id", "checksum", "finished_at", "migration_name", "applied_steps_count") VALUES ($1, $2, CURRENT_TIMESTAMP, $3, $4)`,
+              crypto.randomUUID(),
+              checksum,
+              dirName,
+              statements.length,
+            );
+          } else {
+            await tx.$executeRawUnsafe(
+              `INSERT INTO "_prisma_migrations" ("id", "checksum", "finished_at", "migration_name", "applied_steps_count") VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?)`,
+              crypto.randomUUID(),
+              checksum,
+              dirName,
+              statements.length,
+            );
+          }
+        },
+        { maxWait: 15000, timeout: 60000 },
+      );
       appliedCount += 1;
     }
 
@@ -177,6 +195,13 @@ async function deployCoordinatedMigrations() {
       `[migrate:deploy:${isPostgres ? 'postgresql' : 'sqlite'}] Hoàn tất lịch sử migration dùng chung (${appliedCount} migration mới được áp dụng).`,
     );
   } finally {
+    if (isPostgres && advisoryLockAcquired) {
+      try {
+        await prisma.$executeRawUnsafe(`SELECT pg_advisory_unlock(${PG_MIGRATION_ADVISORY_LOCK_KEY})`);
+      } catch {
+        // Connection already closing
+      }
+    }
     await prisma.$disconnect();
   }
 }

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { prisma } from '@toantrung/database';
 import { WebhookLeadIntakeSchema } from '@toantrung/contracts';
 import { APP_CONFIG } from '../../../../../core/config';
-import { getClientIp, jsonError, jsonSuccess } from '../../../../../core/http';
+import { getClientIp, jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { requireAdminSession } from '../../../../../core/permissions';
 import {
   bumpDomainRevisions,
@@ -296,31 +296,32 @@ export async function GET(req: Request) {
   ]);
 
   const g = globalThis as Record<string, unknown>;
+  const ga4LiveCacheStore = g.__toantrungGa4LiveCache as { warmerStarted?: boolean } | undefined;
   const workers = [
     {
       code: 'google_oauth_keepalive',
       name: 'Google OAuth Token Keep-Alive',
-      active: Boolean(g.__ttGoogleOAuthKeepAliveStarted || true),
+      active: Boolean(g.__toantrungOAuthKeepAliveStarted || g.__ttGoogleOAuthKeepAliveStarted),
     },
     {
       code: 'gmail_auto_sync',
       name: 'Đồng bộ Lead Gmail tự động',
-      active: Boolean(g.__ttGmailAutoSyncPollerStarted || true),
+      active: Boolean(g.__gmailAutoSyncPollerStarted || g.__ttGmailAutoSyncPollerStarted),
     },
     {
       code: 'tracking_scheduler',
       name: 'Đồng bộ định kỳ GA4 / Ads / GSC',
-      active: Boolean(g.__ttTrackingSchedulerStarted || true),
+      active: Boolean(g.__trackingSchedulerStarted || g.__ttTrackingSchedulerStarted),
     },
     {
       code: 'ga4_cache_warmer',
       name: 'Bộ làm ấm Cache Báo cáo M02–M04',
-      active: Boolean(g.__ttM02M04WarmerStarted || true),
+      active: Boolean(ga4LiveCacheStore?.warmerStarted || g.__ttM02M04WarmerStarted),
     },
     {
       code: 'internal_sla_workers',
       name: 'Giám sát SLA Tiếp nhận & Nhắc báo giá',
-      active: true,
+      active: Boolean(g.__toantrungInternalWorkersStarted),
     },
   ];
 
@@ -357,6 +358,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requireAdminSession(req, { requireCsrf: true });
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'admin_governance_post', auth.user.id);
+  if (limited) return limited;
 
   let body: {
     action?: 'simulate_webhook' | 'prune_backups';
@@ -372,6 +375,14 @@ export async function POST(req: Request) {
   }
 
   if (body.action === 'simulate_webhook') {
+    if (process.env.NODE_ENV === 'production') {
+      return jsonError(
+        'SANDBOX_DISABLED_IN_PRODUCTION',
+        'Không cho phép bắn thử Webhook Sandbox trong môi trường Production.',
+        403,
+      );
+    }
+
     const website =
       body.website === 'bangled.vn' || body.website === 'manhinhled.net.vn'
         ? body.website
@@ -424,6 +435,15 @@ export async function POST(req: Request) {
     });
 
     const ingestResult = await ingestWebhookLeadWithErrorProtection(samplePayload);
+    if (ingestResult.leadId) {
+      await prisma.lead.update({
+        where: { id: ingestResult.leadId },
+        data: {
+          isSpam: true,
+          spamReason: 'SANDBOX_SIMULATED_WEBHOOK',
+        },
+      });
+    }
     const createdLead = ingestResult.leadId
       ? await prisma.lead.findUnique({
           where: { id: ingestResult.leadId },
