@@ -15,90 +15,19 @@ import {
   HelpCircle,
 } from 'lucide-react';
 
-export interface GoogleAssetGa4Property {
-  id: string;
-  name: string;
-  domain: string;
-  url: string;
-  activeUsers: number | null;
-  pageViews: number | null;
-  eventCount: number | null;
-  status?:
-    | 'HAS_DATA'
-    | 'CONFIRMED_ZERO'
-    | 'FAILED_SYNC'
-    | 'STALE_DATA_WITH_ERROR'
-    | 'LEGACY_UNVERIFIED'
-    | 'NOT_SYNCED'
-    | 'NOT_CONNECTED';
-  statusMessage?: string;
-  source?: string;
-  reportingPeriod?: string;
-  lastSyncAt?: string | null;
-  isEstimatedPeriodUsers?: boolean;
-  isPartialDay?: boolean;
-  topPages: Array<{ path: string; views: number; avgDurationSec: number }>;
-}
+import type {
+  GoogleAssetGa4Property,
+  GoogleAssetSearchConsoleSite,
+  GoogleAssetsHubDto,
+  GoogleTrendsTopic,
+} from '@toantrung/contracts';
 
-export interface GoogleAssetSearchConsoleSite {
-  siteUrl: string;
-  domain: string;
-  totalQueries: number;
-  totalClicks: number | null;
-  totalImpressions: number | null;
-  status?:
-    | 'HAS_DATA'
-    | 'CONFIRMED_ZERO'
-    | 'KEYWORD_ONLY'
-    | 'FAILED_SYNC'
-    | 'STALE_DATA_WITH_ERROR'
-    | 'NOT_SYNCED'
-    | 'NOT_CONNECTED';
-  statusMessage?: string;
-  source?: string;
-  reportingPeriod?: string;
-  lastSyncAt?: string | null;
-  topQueries: Array<{
-    keyword: string;
-    clicks: number;
-    impressions: number;
-    ctrText: string;
-  }>;
-}
-
-export interface GoogleTrendsTopic {
-  topic: string;
-  interestScore: number;
-  trend: 'rising' | 'stable' | 'declining';
-  searchQuery: string;
-}
-
-export interface GoogleAssetsHubDto {
-  connectedEmail: string | null;
-  connectedName: string | null;
-  lastSyncAt: string | null;
-  ga4: {
-    totalProperties: number;
-    properties: GoogleAssetGa4Property[];
-  };
-  searchConsole: {
-    totalSites: number;
-    sites: GoogleAssetSearchConsoleSite[];
-  };
-  googleAds: {
-    connectedEmail: string | null;
-    customerId: string | null;
-    status: 'ACTIVE_SPEND' | 'ZERO_SPEND_READY' | 'CONFIRMED_ZERO' | 'UNAVAILABLE' | 'UNCONFIGURED' | 'DISCONNECTED';
-    activeCampaignsCount: number;
-    totalSpendVnd: number | null;
-    spendVndText?: string;
-    statusMessage: string;
-  };
-  googleTrends: {
-    marketCluster: string;
-    topics: GoogleTrendsTopic[];
-  };
-}
+export type {
+  GoogleAssetGa4Property,
+  GoogleAssetSearchConsoleSite,
+  GoogleAssetsHubDto,
+  GoogleTrendsTopic,
+};
 
 interface Props {
   hub?: GoogleAssetsHubDto;
@@ -242,7 +171,7 @@ export function GoogleAssetsHubSection({ hub, periodDays = 30, onSelectPeriod }:
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {hub.ga4.properties.map((prop, idx) => {
               const isSelected = selectedGa4Index === idx;
-              const hasTraffic = (prop.activeUsers ?? (prop as any).sumDailyActiveUsers ?? 0) > 0;
+              const hasTraffic = (prop.activeUsers ?? prop.sumDailyActiveUsers ?? 0) > 0;
               const isConfirmedZero = prop.status === 'CONFIRMED_ZERO';
               const isFailedSync = prop.status === 'FAILED_SYNC';
               const isStaleError = prop.status === 'STALE_DATA_WITH_ERROR';
