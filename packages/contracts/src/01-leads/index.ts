@@ -354,7 +354,7 @@ export const CreateManualLeadSchema = z.object({
   hcmDistrict: z.string().trim().max(100).optional().nullable(),
   province: z.string().trim().max(100).optional().nullable(),
   installationAddress: z.string().trim().max(500).optional().nullable(),
-  productIds: z.array(z.number().int().positive()).default([]),
+  productIds: z.array(z.number().int().positive()).max(50).default([]),
   customProductNote: z.string().trim().max(500).optional().nullable(),
   initialNote: z.string().trim().max(2000).optional().nullable(),
   contactedAt: z.string().datetime().optional(),
@@ -378,7 +378,7 @@ export const UpdateLeadDetailsSchema = z.object({
   hcmDistrict: z.string().trim().max(100).optional().nullable(),
   province: z.string().trim().max(100).optional().nullable(),
   installationAddress: z.string().trim().max(500).optional().nullable(),
-  productIds: z.array(z.number().int().positive()).optional(),
+  productIds: z.array(z.number().int().positive()).max(50).optional(),
   customProductNote: z.string().trim().max(500).optional().nullable(),
   note: z.string().trim().max(2000).optional().nullable(),
 });
