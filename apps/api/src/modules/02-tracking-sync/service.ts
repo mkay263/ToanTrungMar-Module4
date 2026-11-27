@@ -13,6 +13,7 @@ import {
   type CampaignItemDto,
   type ContactChannel,
   type DeclareExternalCampaignDto,
+  type GoogleAssetsHubDto,
   type LeadReconciliationItemDto,
   type MarketingPlatform,
   type PlatformSyncStatusDto,
@@ -38,6 +39,7 @@ import {
   classifyGscDateBySourceMetadata,
   ALLOWED_COMPANY_GA4_PROPERTY_IDS,
   ALLOWED_COMPANY_GSC_SITES,
+  type StoredGoogleConnection,
 } from './google-oauth.service';
 import {
   getCanonicalDateRange,
@@ -934,10 +936,10 @@ export async function getTrackingDashboardData(
         }
       }
 
-      let googleConn: any = null;
+      let googleConn: StoredGoogleConnection | null = null;
       if (googleConnSetting?.value) {
         try {
-          googleConn = JSON.parse(googleConnSetting.value);
+          googleConn = JSON.parse(googleConnSetting.value) as StoredGoogleConnection;
         } catch {
           // ignore
         }
@@ -1354,15 +1356,18 @@ export async function getTrackingDashboardData(
   return cacheResult.data;
 }
 
-async function buildGoogleAssetsHub(periodDays: number = 30, preloadedConn?: any) {
-  let conn: any = preloadedConn ?? null;
+async function buildGoogleAssetsHub(
+  periodDays: number = 30,
+  preloadedConn?: StoredGoogleConnection | null
+): Promise<GoogleAssetsHubDto> {
+  let conn: StoredGoogleConnection | null = preloadedConn ?? null;
   if (!preloadedConn) {
     try {
       const setting = await prisma.systemSetting.findUnique({
         where: { key: 'google_oauth_connection' },
       });
       if (setting?.value) {
-        conn = JSON.parse(setting.value);
+        conn = JSON.parse(setting.value) as StoredGoogleConnection;
       }
     } catch {
       // ignore
@@ -1461,7 +1466,7 @@ async function buildGoogleAssetsHub(periodDays: number = 30, preloadedConn?: any
   ];
 
   const discoveredGa4Resources: Array<{ id: string; name: string }> = Array.isArray(conn?.accessibleResources)
-    ? conn.accessibleResources.filter((r: any) => r.type === 'GA4_PROPERTY')
+    ? conn.accessibleResources.filter((r) => r.type === 'GA4_PROPERTY')
     : [];
 
   const ga4PropertiesDefs =
@@ -1572,8 +1577,8 @@ async function buildGoogleAssetsHub(periodDays: number = 30, preloadedConn?: any
       reportingPeriod: usingGa4FallbackWindow
         ? `${fallback30Range.startDateStr} đến ${todayStr} (Lũy kế gần nhất · Google trễ 24h cho ngày hôm nay)`
         : `${windowStartDate} đến ${todayStr}`,
-      lastSyncAt: latestGa4Success?.completedAt?.toISOString() || (conn as any)?.ga4LastSyncAt || null,
-      lastAttemptAt: latestGa4Log?.startedAt?.toISOString() || (conn as any)?.lastAttemptAt || null,
+      lastSyncAt: latestGa4Success?.completedAt?.toISOString() || conn?.ga4LastSyncAt || null,
+      lastAttemptAt: latestGa4Log?.startedAt?.toISOString() || conn?.lastAttemptAt || null,
       consecutiveFailures: latestGa4Log?.consecutiveFailures ?? 0,
       isEstimatedPeriodUsers: periodDays > 1 && deduplicatedPeriodUsers === null,
       isPartialDay: periodDays <= 1,
@@ -1582,7 +1587,7 @@ async function buildGoogleAssetsHub(periodDays: number = 30, preloadedConn?: any
   });
 
   const discoveredScSites: Array<{ id: string; name: string }> = Array.isArray(conn?.accessibleResources)
-    ? conn.accessibleResources.filter((r: any) => r.type === 'SEARCH_CONSOLE_SITE')
+    ? conn.accessibleResources.filter((r) => r.type === 'SEARCH_CONSOLE_SITE')
     : [];
 
   const sitesDefs =
@@ -1715,8 +1720,8 @@ async function buildGoogleAssetsHub(periodDays: number = 30, preloadedConn?: any
       reportingPeriod: usingScFallbackWindow
         ? `${fallback30Range.startDateStr} đến ${todayStr} (Lũy kế gần nhất · GSC trễ 24-48h cho ngày hôm nay)`
         : `${windowStartDate} đến ${todayStr}`,
-      lastSyncAt: latestScSuccess?.completedAt?.toISOString() || (conn as any)?.scLastSyncAt || null,
-      lastAttemptAt: latestScLog?.startedAt?.toISOString() || (conn as any)?.lastAttemptAt || null,
+      lastSyncAt: latestScSuccess?.completedAt?.toISOString() || conn?.scLastSyncAt || null,
+      lastAttemptAt: latestScLog?.startedAt?.toISOString() || conn?.lastAttemptAt || null,
       consecutiveFailures: latestScLog?.consecutiveFailures ?? 0,
       topQueries,
     };
@@ -1764,7 +1769,7 @@ async function buildGoogleAssetsHub(periodDays: number = 30, preloadedConn?: any
     googleAds: {
       connectedEmail: conn?.connectedEmail || null,
       customerId: conn?.selectedGadsCustomerId || conn?.detectedGadsCustomerId || 'Chưa liên kết Customer ID',
-      status: adsStatus as any,
+      status: adsStatus,
       activeCampaignsCount: realAdsCampaigns.length,
       totalSpendVnd: totalAdsSpendVnd,
       spendVndText: totalAdsSpendVnd !== null ? `${totalAdsSpendVnd.toLocaleString('vi-VN')} đ` : '—',

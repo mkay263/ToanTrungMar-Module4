@@ -193,7 +193,111 @@ export interface TrackingDashboardDto {
     recentActions: string[];
     createdAt: string;
   }>;
-  googleAssetsHub?: any;
+  googleAssetsHub?: GoogleAssetsHubDto;
+}
+
+export interface GoogleAssetGa4Property {
+  id: string;
+  name: string;
+  domain: string;
+  url: string;
+  activeUsers: number | null;
+  sumDailyActiveUsers?: number | null;
+  deduplicatedPeriodUsers?: number | null;
+  pageViews: number | null;
+  eventCount: number | null;
+  status?:
+    | 'HAS_DATA'
+    | 'CONFIRMED_ZERO'
+    | 'FAILED_SYNC'
+    | 'STALE_DATA_WITH_ERROR'
+    | 'LEGACY_UNVERIFIED'
+    | 'NOT_SYNCED'
+    | 'NOT_CONNECTED';
+  statusMessage?: string;
+  source?: string;
+  reportingPeriod?: string;
+  lastSyncAt?: string | null;
+  lastAttemptAt?: string | null;
+  consecutiveFailures?: number;
+  isEstimatedPeriodUsers?: boolean;
+  isPartialDay?: boolean;
+  topPages: Array<{ path: string; views: number; avgDurationSec: number }>;
+}
+
+export interface GoogleAssetSearchConsoleSite {
+  siteUrl: string;
+  domain: string;
+  totalQueries: number;
+  totalClicks: number | null;
+  totalImpressions: number | null;
+  daysWithDataCount?: number;
+  observedInclusiveDays?: number;
+  zeroRowDaysCount?: number;
+  finalizedDaysCount?: number;
+  unfinalizedDaysCount?: number;
+  preliminaryDaysCount?: number;
+  unknownStateDaysCount?: number;
+  dataCompletenessState?: 'FINALIZED' | 'PRELIMINARY' | 'UNKNOWN' | 'QUERY_ERROR';
+  earliestMetricDate?: string | null;
+  latestMetricDate?: string | null;
+  hasIncompleteData?: boolean;
+  status?:
+    | 'HAS_DATA'
+    | 'CONFIRMED_ZERO'
+    | 'KEYWORD_ONLY'
+    | 'FAILED_SYNC'
+    | 'STALE_DATA_WITH_ERROR'
+    | 'NOT_SYNCED'
+    | 'NOT_CONNECTED';
+  statusMessage?: string;
+  source?: string;
+  reportingPeriod?: string;
+  lastSyncAt?: string | null;
+  lastAttemptAt?: string | null;
+  consecutiveFailures?: number;
+  topQueries: Array<{
+    keyword: string;
+    clicks: number;
+    impressions: number;
+    ctrText: string;
+  }>;
+}
+
+export interface GoogleTrendsTopic {
+  topic: string;
+  interestScore: number;
+  trend: 'rising' | 'stable' | 'declining';
+  searchQuery: string;
+}
+
+export interface GoogleAssetsHubDto {
+  connectedEmail: string | null;
+  connectedName: string | null;
+  lastSyncAt: string | null;
+  ga4: {
+    totalProperties: number;
+    properties: GoogleAssetGa4Property[];
+  };
+  searchConsole: {
+    totalSites: number;
+    sites: GoogleAssetSearchConsoleSite[];
+  };
+  googleAds: {
+    connectedEmail: string | null;
+    customerId: string | null;
+    status: 'ACTIVE_SPEND' | 'ZERO_SPEND_READY' | 'CONFIRMED_ZERO' | 'UNAVAILABLE' | 'UNCONFIGURED' | 'DISCONNECTED';
+    activeCampaignsCount: number;
+    totalSpendVnd: number | null;
+    spendVndText?: string;
+    source?: string;
+    statusMessage: string;
+  };
+  googleTrends: {
+    status?: 'LIVE_SEARCH_DEMAND' | 'RESTRICTED_ACCESS';
+    marketCluster: string;
+    topics: GoogleTrendsTopic[];
+  };
 }
 
 export const TrackingTouchpointSchema = z.object({

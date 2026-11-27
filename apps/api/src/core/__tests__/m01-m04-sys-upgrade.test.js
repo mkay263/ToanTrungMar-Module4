@@ -424,11 +424,15 @@ test('M01-06 & M02-03 & M02-04 & R01: Server instrumentation tự khởi động
   assert.ok(content.includes('ensureTrackingBackgroundSchedulerStarted'));
 
   const oauthPath = path.join(REPO_ROOT, 'apps/api/src/modules/02-tracking-sync/google-oauth.service.ts');
+  const gscSyncPath = path.join(REPO_ROOT, 'apps/api/src/modules/02-tracking-sync/google-gsc-sync.service.ts');
   const oauthContent = fs.readFileSync(oauthPath, 'utf8');
-  assert.ok(oauthContent.includes('export function classifyGscDateBySourceMetadata'));
-  assert.ok(oauthContent.includes("dataState: 'final'"));
-  assert.ok(oauthContent.includes("dataState: 'all'"));
-  assert.ok(!oauthContent.includes('ageDays >= 3'), 'Phải bỏ quy tắc tự khẳng định finalized theo >= 3 ngày');
+  const gscSyncContent = fs.readFileSync(gscSyncPath, 'utf8');
+  const combinedOauthContent = `${oauthContent}\n${gscSyncContent}`;
+  assert.ok(oauthContent.includes('classifyGscDateBySourceMetadata'));
+  assert.ok(gscSyncContent.includes('export function classifyGscDateBySourceMetadata'));
+  assert.ok(combinedOauthContent.includes("dataState: 'final'"));
+  assert.ok(combinedOauthContent.includes("dataState: 'all'"));
+  assert.ok(!combinedOauthContent.includes('ageDays >= 3'), 'Phải bỏ quy tắc tự khẳng định finalized theo >= 3 ngày');
 
   const { countInclusiveCalendarDays, getCustomCanonicalDateRange } = require('../reporting-dates.js');
   assert.equal(countInclusiveCalendarDays('2026-10-13', '2026-11-12'), 31);
