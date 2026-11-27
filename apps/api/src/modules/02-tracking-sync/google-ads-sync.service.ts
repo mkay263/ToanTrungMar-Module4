@@ -378,33 +378,36 @@ export async function syncRealGoogleAds(
     const metricDate = String(row.segments?.date || '').trim();
     if (!extId || !metricDate) continue;
 
-    const resolvedDomain =
-      domainByCampaignId.get(extId) ?? inferDomainFromCampaignMetadata(campName);
-    const campCode = `GADS_${extId}`;
-    const isActive = row.campaign?.status === 'ENABLED';
-    const campRecord = await prisma.campaign.upsert({
-      where: {
-        uq_campaign_platform_account_code: {
+    let campaignDbId = campaignDbIdByExtId.get(extId);
+    if (!campaignDbId) {
+      const resolvedDomain =
+        domainByCampaignId.get(extId) ?? inferDomainFromCampaignMetadata(campName);
+      const campCode = `GADS_${extId}`;
+      const isActive = row.campaign?.status === 'ENABLED';
+      const campRecord = await prisma.campaign.upsert({
+        where: {
+          uq_campaign_platform_account_code: {
+            platform: 'google_ads',
+            accountExternalId: targetCustomerId,
+            campaignCode: campCode,
+          },
+        },
+        update: {
+          campaignName: campName,
+          isActive,
+        },
+        create: {
+          campaignCode: campCode,
+          campaignName: campName,
           platform: 'google_ads',
           accountExternalId: targetCustomerId,
-          campaignCode: campCode,
+          isActive,
+          utmCampaignSlug: resolvedDomain ? `domain:${resolvedDomain}` : null,
         },
-      },
-      update: {
-        campaignName: campName,
-        isActive,
-      },
-      create: {
-        campaignCode: campCode,
-        campaignName: campName,
-        platform: 'google_ads',
-        accountExternalId: targetCustomerId,
-        isActive,
-        utmCampaignSlug: resolvedDomain ? `domain:${resolvedDomain}` : null,
-      },
-    });
-
-    campaignDbIdByExtId.set(extId, campRecord.id);
+      });
+      campaignDbId = campRecord.id;
+      campaignDbIdByExtId.set(extId, campaignDbId);
+    }
 
     const impressions = Number(row.metrics?.impressions || 0);
     const clicks = Number(row.metrics?.clicks || 0);
@@ -417,7 +420,7 @@ export async function syncRealGoogleAds(
       accountPropertyId: targetCustomerId,
       metricDate,
       grain: 'campaign',
-      campaignId: campRecord.id,
+      campaignId: campaignDbId,
       campaignExternalId: extId,
       campaignName: campName,
       impressions,
