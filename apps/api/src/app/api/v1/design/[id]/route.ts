@@ -12,7 +12,7 @@ import {
   RegenerateDesignDraftSchema,
   UpdateDesignProjectSchema,
 } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import {
   requireAuthenticatedSession,
   requirePermissionSession,
@@ -82,6 +82,8 @@ export async function PATCH(
 ) {
   const auth = await requireAuthenticatedSession(req);
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'design_id__patch', auth.user.id);
+  if (limited) return limited;
 
   const requestId = Number(context.params.id);
   if (!Number.isInteger(requestId) || requestId <= 0) {
@@ -231,6 +233,8 @@ export async function POST(
 ) {
   const auth = await requireAuthenticatedSession(req);
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'design_id__post', auth.user.id);
+  if (limited) return limited;
 
   const requestId = Number(context.params.id);
   if (!Number.isInteger(requestId) || requestId <= 0) {
@@ -418,6 +422,8 @@ export async function DELETE(
 ) {
   const auth = await requirePermissionSession(req, 'AI_DESIGN');
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'design_id__delete', auth.user.id);
+  if (limited) return limited;
 
   const requestId = Number(context.params.id);
   if (!Number.isInteger(requestId) || requestId <= 0) {

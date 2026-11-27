@@ -281,21 +281,25 @@ export class AiDesignProviderFactory {
           },
           {
             id: 'gemini-3.5-flash-lite',
-            name: 'Gemini 3.5 Flash',
-            badge: 'Fast',
+            name: 'Gemini 3.5 Flash Lite (Chat & Vision)',
+            badge: 'Chat & Vision',
             costPerImageUsd: 0.0,
-            supportsInpainting: true,
-            description: 'Tốc độ cao, phân tích ảnh công trình và trò chuyện tự nhiên ($0).',
+            supportsInpainting: false,
+            description: 'Tốc độ cao, phân tích ảnh công trình và trò chuyện tự nhiên (chỉ text/vision, không xuất file ảnh).',
           },
         ]),
       },
       {
         providerId: 'openai_dalle',
-        providerName: 'OpenAI GPT 2.5 Image',
-        shortName: 'OpenAI GPT 2.5 Image',
+        providerName: 'OpenAI GPT Image 1',
+        shortName: 'OpenAI GPT Image 1',
         isConfigured: Boolean(openAiKey),
         isDefault: config.defaultProviderId === 'openai_dalle',
-        activeModel: config.providers.openai_dalle?.activeModel || 'gpt-2.5-image',
+        activeModel:
+          config.providers.openai_dalle?.activeModel &&
+          config.providers.openai_dalle.activeModel !== 'gpt-2.5-image'
+            ? config.providers.openai_dalle.activeModel
+            : 'gpt-image-1',
         apiEndpoint:
           config.providers.openai_dalle?.apiEndpoint ||
           'https://api.openai.com/v1/images/generations',
@@ -307,23 +311,23 @@ export class AiDesignProviderFactory {
             ? 'Sẵn sàng (Tự động kết xuất qua Studio Engine khi chưa nhập Key)'
             : 'Chưa cấu hình OPENAI_API_KEY',
         notes:
-          'Hỗ trợ ghép ảnh sản phẩm công ty vào ảnh hiện trường (Multi-Image Edit), thiết kế Banner có sản phẩm và hiển thị chữ sắc nét.',
+          'Hỗ trợ ghép ảnh sản phẩm công ty vào ảnh hiện trường (Multi-Image Edit), thiết kế Banner có sản phẩm và hiển thị chữ sắc nét. Linh hoạt kết nối API chính hãng hoặc Gateway chuẩn OpenAI.',
         models: mergeProviderModels(config.providers.openai_dalle?.discoveredModels, [
           {
-            id: 'gpt-2.5-image',
-            name: 'GPT 2.5 Image',
-            badge: 'New',
+            id: 'gpt-image-1',
+            name: 'OpenAI GPT Image 1',
+            badge: 'Pro',
             costPerImageUsd: 0.04,
             supportsInpainting: true,
-            description: 'Hỗ trợ nhận nhiều ảnh đầu vào (ảnh công trình + ảnh sản phẩm mẫu) để ghép phối cảnh & thiết kế Banner.',
+            description: 'Hỗ trợ nhận nhiều ảnh đầu vào (ảnh công trình + ảnh sản phẩm mẫu), hiển thị chữ tiếng Việt/Anh sắc nét và ghép phối cảnh chính xác.',
           },
           {
-            id: 'gpt-image-1',
-            name: 'GPT-Image 1',
+            id: 'dall-e-3',
+            name: 'DALL-E 3',
             badge: 'Standard',
             costPerImageUsd: 0.04,
-            supportsInpainting: true,
-            description: 'Hiển thị chữ tiếng Việt/Anh trên Banner và ghép vùng chọn chính xác.',
+            supportsInpainting: false,
+            description: 'Sinh mới Banner và hình ảnh quảng cáo chất lượng cao (không hỗ trợ chỉnh sửa trực tiếp từ ảnh gốc).',
           },
         ]),
       },
@@ -835,7 +839,14 @@ export class AiDesignProviderFactory {
         }
       }
       if (input.providerConfig.apiEndpoint !== undefined) {
-        nextEntry.apiEndpoint = input.providerConfig.apiEndpoint?.trim() || null;
+        const trimmedEp = input.providerConfig.apiEndpoint?.trim() || '';
+        if (trimmedEp) {
+          const safeCheck = validateSafeHttpUrl(trimmedEp);
+          if (!safeCheck.valid) {
+            throw new Error(safeCheck.error || 'Endpoint AI không hợp lệ theo chính sách SSRF.');
+          }
+        }
+        nextEntry.apiEndpoint = trimmedEp || null;
       }
       if (input.providerConfig.activeModel !== undefined) {
         nextEntry.activeModel = input.providerConfig.activeModel?.trim() || null;

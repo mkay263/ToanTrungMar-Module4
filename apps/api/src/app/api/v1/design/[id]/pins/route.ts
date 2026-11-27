@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { prisma } from '@toantrung/database';
 import { containsCustomerPiiInPrompt } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../../core/http';
 import { requireAuthenticatedSession } from '../../../../../../core/permissions';
 import { bumpDomainRevisions } from '../../../../../../core/cache/server-data-cache';
 import {
@@ -92,6 +92,8 @@ export async function POST(
 ) {
   const auth = await requireAuthenticatedSession(req, { requireCsrf: true });
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'design_id_pins_post', auth.user.id);
+  if (limited) return limited;
 
   const requestId = Number(context.params.id);
   if (!Number.isInteger(requestId) || requestId <= 0) {

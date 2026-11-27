@@ -192,6 +192,7 @@ export function AiDesignWorkspace() {
     void fetchTokenBadge(false);
     const unsub = subscribeDataSync(['design'], () => {
       void fetchTokenBadge(true);
+      void loadDataRef.current?.(undefined, true);
     });
     return () => {
       cancelled = true;
@@ -626,9 +627,18 @@ export function AiDesignWorkspace() {
     });
   }, []);
 
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const reqSeqRef = useRef<number>(0);
+  const loadDataRef = useRef<((preferredProjectId?: number, silent?: boolean) => Promise<void>) | null>(null);
+
   // Load Data from API
   const loadData = useCallback(
     async (preferredProjectId?: number, silent?: boolean) => {
+      loadAbortRef.current?.abort();
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
+      const reqSeq = ++reqSeqRef.current;
+
       if (!silent) {
         setLoading(true);
       }
@@ -639,7 +649,12 @@ export function AiDesignWorkspace() {
           leadOptions: LeadOpt[];
           productOptions: ProductOpt[];
           providerStatus: ProviderStatusInfo;
-        }>('/api/v1/design', { skipCache: Boolean(silent) });
+        }>('/api/v1/design', {
+          skipCache: Boolean(silent),
+          signal: controller.signal,
+        });
+        if (reqSeq !== reqSeqRef.current || controller.signal.aborted) return;
+
         const list: DesignRequestItemDto[] = data.requests || [];
         setRequests(list);
         setLeadOptions(data.leadOptions || []);
@@ -664,9 +679,11 @@ export function AiDesignWorkspace() {
           }
         }
       } catch (err) {
+        if (reqSeq !== reqSeqRef.current || controller.signal.aborted) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu Studio thiết kế.');
       } finally {
-        if (!silent) {
+        if (!silent && reqSeq === reqSeqRef.current && !controller.signal.aborted) {
           setLoading(false);
         }
       }
@@ -675,7 +692,14 @@ export function AiDesignWorkspace() {
   );
 
   useEffect(() => {
+    loadDataRef.current = loadData;
+  }, [loadData]);
+
+  useEffect(() => {
     void loadData();
+    return () => {
+      loadAbortRef.current?.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
