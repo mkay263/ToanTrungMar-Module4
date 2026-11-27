@@ -7,7 +7,7 @@ import {
   type CoverPosition,
   type ImageCropConfig,
 } from '@toantrung/contracts';
-import { getClientIp, jsonError, jsonSuccess } from '../../../../../core/http';
+import { getClientIp, jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { requireAdminSession } from '../../../../../core/permissions';
 import { listRecentAuditLogs } from '../../../../../core/audit';
 import { ImageValidationError } from '../../../../../core/storage/image-validator';
@@ -70,6 +70,8 @@ export async function GET(req: Request) {
 export async function PATCH(req: Request) {
   const auth = await requireAdminSession(req);
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'settings_branding_patch', auth.user.id);
+  if (limited) return limited;
 
   let body: unknown;
   try {
@@ -94,6 +96,8 @@ export async function PATCH(req: Request) {
 export async function POST(req: Request) {
   const auth = await requireAdminSession(req);
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'settings_branding_post', auth.user.id);
+  if (limited) return limited;
 
   const contentType = req.headers.get('content-type') || '';
 

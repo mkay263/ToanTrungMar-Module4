@@ -1,4 +1,5 @@
 param(
+  [string]$DatabaseUrl = "",
   [string]$HostName = "127.0.0.1",
   [int]$Port = 5432,
   [string]$User = "postgres",
@@ -22,6 +23,15 @@ $binDir = $pgBins | Where-Object { Test-Path $_ } | Select-Object -First 1
 
 $createdbCmd = if ($binDir) { Join-Path $binDir "createdb.exe" } else { "createdb" }
 $restoreCmd = if ($binDir) { Join-Path $binDir "pg_restore.exe" } else { "pg_restore" }
+
+$targetUrl = if ($DatabaseUrl) { $DatabaseUrl } elseif ($env:DIRECT_URL) { $env:DIRECT_URL } elseif ($env:PG_DATABASE_URL) { $env:PG_DATABASE_URL } else { "" }
+
+if ($targetUrl) {
+  Write-Host "1/1 Nap du lieu tu $DumpFile vao PostgreSQL URL (Neon/Managed SSL)..." -ForegroundColor Cyan
+  & $restoreCmd --dbname="$targetUrl" --clean --if-exists --no-owner --no-acl $DumpFile
+  Write-Host "Hoan tat nap PostgreSQL tu $DumpFile!" -ForegroundColor Green
+  exit 0
+}
 
 Write-Host "1/2 Kiem tra / tao database $DbName tren $HostName`:$Port..." -ForegroundColor Cyan
 try {
