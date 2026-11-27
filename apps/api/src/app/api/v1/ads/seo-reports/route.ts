@@ -1,4 +1,4 @@
-import { jsonError, jsonSuccess } from '../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { requirePermissionSession } from '../../../../../core/permissions';
 import { bumpDomainRevisions } from '../../../../../core/cache/server-data-cache';
 import {
@@ -26,6 +26,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requirePermissionSession(req, 'AI_MARKETING_SEO');
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'ads_seo_reports_post', auth.user.id);
+  if (limited) return limited;
   if (auth.user.roleCode === 'ADS') {
     return jsonError(
       'FORBIDDEN_ADS_READONLY_SEO',
@@ -59,6 +61,8 @@ export async function POST(req: Request) {
 export async function PATCH(req: Request) {
   const auth = await requirePermissionSession(req, 'AI_MARKETING_SEO');
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'ads_seo_reports_patch', auth.user.id);
+  if (limited) return limited;
   if (auth.user.roleCode === 'ADS') {
     return jsonError(
       'FORBIDDEN_ADS_READONLY_SEO',
