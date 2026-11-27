@@ -360,16 +360,21 @@ export async function getM02TrafficInteractionSpec(params?: {
   );
   const prevValidFormLeadsCount = prevScopedLeads.filter((l) => l.contactChannel === 'form_web').length;
   const prevSessionsTotal =
-    prevAccountRows.length > 0
-      ? prevAccountRows.reduce((s, r) => s + (r.clicks || r.pageViews), 0)
+    prevGa4LiveSnaps.length > 0
+      ? prevGa4LiveSnaps.reduce((s, snap) => s + snap.totals.sessions, 0)
       : null;
   const prevPageViewsTotal =
-    prevAccountRows.length > 0 ? prevAccountRows.reduce((s, r) => s + r.pageViews, 0) : null;
+    prevGa4LiveSnaps.length > 0
+      ? prevGa4LiveSnaps.reduce((s, snap) => s + snap.totals.screenPageViews, 0)
+      : prevAccountRows.length > 0
+        ? prevAccountRows.reduce((s, r) => s + r.pageViews, 0)
+        : null;
 
   // Chuỗi ngày liên tục (C07): ưu tiên dữ liệu chi tiết GA4 đã cache, fallback sang accountRows trong DB
+  // Không thay thế sessions bằng activeUsers/pageViews khi thiếu cache GA4 live (trả null cho sessions)
   const dailyMap = new Map<
     string,
-    { sessions: number; pageViews: number; users: number | null; newUsers: number | null; hasRow: boolean }
+    { sessions: number | null; pageViews: number; users: number | null; newUsers: number | null; hasRow: boolean }
   >();
   if (ga4LiveSnaps.length > 0) {
     const canShowDailyUsers = propIds.length === 1 && ga4LiveSnaps.length === 1;
@@ -382,7 +387,7 @@ export async function getM02TrafficInteractionSpec(params?: {
           newUsers: 0,
           hasRow: false,
         };
-        cur.sessions += d.sessions;
+        cur.sessions = (cur.sessions ?? 0) + d.sessions;
         cur.pageViews += d.pageViews;
         if (typeof d.newUsers === 'number') {
           cur.newUsers = (cur.newUsers ?? 0) + d.newUsers;
@@ -397,13 +402,12 @@ export async function getM02TrafficInteractionSpec(params?: {
   } else {
     for (const r of accountRows) {
       const cur = dailyMap.get(r.metricDate) || {
-        sessions: 0,
+        sessions: null,
         pageViews: 0,
         users: null,
         newUsers: null,
         hasRow: false,
       };
-      cur.sessions += r.clicks || r.pageViews;
       cur.pageViews += r.pageViews;
       cur.hasRow = true;
       dailyMap.set(r.metricDate, cur);
@@ -436,7 +440,7 @@ export async function getM02TrafficInteractionSpec(params?: {
   if (params?.compare) {
     const prevDailyMap = new Map<
       string,
-      { sessions: number; pageViews: number; users: number | null; newUsers: number | null }
+      { sessions: number | null; pageViews: number; users: number | null; newUsers: number | null }
     >();
     if (prevGa4LiveSnaps.length > 0) {
       for (const snap of prevGa4LiveSnaps) {
@@ -447,7 +451,7 @@ export async function getM02TrafficInteractionSpec(params?: {
             users: null,
             newUsers: 0,
           };
-          cur.sessions += d.sessions;
+          cur.sessions = (cur.sessions ?? 0) + d.sessions;
           cur.pageViews += d.pageViews;
           if (typeof d.newUsers === 'number') {
             cur.newUsers = (cur.newUsers ?? 0) + d.newUsers;
@@ -458,12 +462,11 @@ export async function getM02TrafficInteractionSpec(params?: {
     } else {
       for (const r of prevAccountRows) {
         const cur = prevDailyMap.get(r.metricDate) || {
-          sessions: 0,
+          sessions: null,
           pageViews: 0,
           users: null,
           newUsers: null,
         };
-        cur.sessions += r.clicks || r.pageViews;
         cur.pageViews += r.pageViews;
         prevDailyMap.set(r.metricDate, cur);
       }
@@ -527,12 +530,8 @@ export async function getM02TrafficInteractionSpec(params?: {
     ? ga4LiveSnaps.reduce((acc, s) => acc + s.totals.screenPageViews, 0)
     : null;
 
-  const totalSessions =
-    liveSessionsSum !== null
-      ? liveSessionsSum
-      : accountRows.length > 0
-        ? accountRows.reduce((acc, r) => acc + (r.clicks || r.pageViews), 0)
-        : null;
+  // Không thay thế sessions bằng activeUsers/pageViews từ DB khi thiếu cache GA4 live
+  const totalSessions = liveSessionsSum;
   const totalPageViews =
     livePageViewsSum !== null
       ? livePageViewsSum
@@ -1177,16 +1176,20 @@ export async function getM02TrafficInteractionSpec(params?: {
   campaignList.sort((a, b) => b.cost - a.cost || b.validAttributedLeadCount - a.validAttributedLeadCount);
 
   const includedCampaignIds = new Set(campaignList.map((c) => c.campaignId));
-  const hasOAuthAdsConnected = Boolean(
-    googleOAuthConn?.connected &&
-      !googleOAuthConn.isSandboxDemo &&
-      googleOAuthConn.scopes?.some((s) => s.includes('adwords')),
+  const isGoogleOAuthActive = Boolean(
+    googleOAuthConn?.connected && !googleOAuthConn.isSandboxDemo,
   );
-  const hasConnectedAdsData =
-    Boolean(adsCfg?.developerToken) ||
-    hasOAuthAdsConnected ||
-    realAdsCatalog.length > 0 ||
-    campaignRowsFromDb.length > 0;
+  const hasOAuthAdsConnected = Boolean(
+    isGoogleOAuthActive &&
+      googleOAuthConn?.scopes?.some((s) => s.includes('adwords')),
+  );
+  const hasConnectedAdsData = Boolean(
+    isGoogleOAuthActive &&
+      (Boolean(adsCfg?.developerToken) ||
+        hasOAuthAdsConnected ||
+        realAdsCatalog.length > 0 ||
+        campaignRowsFromDb.length > 0),
+  );
   const scopedCostMicrosTotal = campaignList.reduce(
     (s, c) => s + (campAggMap.get(c.campaignId)?.costMicros ?? 0n),
     0n,
@@ -1198,7 +1201,7 @@ export async function getM02TrafficInteractionSpec(params?: {
   const hasScopedAdsMetrics =
     effectiveAdsAllWebsites || !scope.selectedWebsite
       ? hasConnectedAdsData
-      : campaignList.length > 0;
+      : hasConnectedAdsData && campaignList.length > 0;
   const adsTotalCost = hasScopedAdsMetrics
     ? Number((Number(scopedCostMicrosTotal) / 1_000_000).toFixed(0))
     : null;

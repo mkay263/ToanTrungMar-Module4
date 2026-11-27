@@ -2,6 +2,21 @@ import { prisma, upsertPlatformMetricIdempotent } from '@toantrung/database';
 import { getCanonicalDateRange } from '../../core/reporting-dates';
 import { ALLOWED_COMPANY_GA4_PROPERTY_IDS, type StoredGoogleConnection } from './google-oauth-types';
 
+const GA4_PROPERTY_DOMAIN_MAP: Record<string, string> = {
+  '512879968': 'toantrung.com.vn',
+  '509190194': 'manhinhled.net.vn',
+  '538179128': 'bangled.vn',
+  '508951192': 'bangdientu.com.vn',
+};
+
+function resolveGa4PropertyHostname(propId: string, displayName: string): string {
+  const mapped = GA4_PROPERTY_DOMAIN_MAP[propId];
+  if (mapped) return mapped;
+  const domainMatch = displayName.toLowerCase().match(/([a-z0-9-]+(?:\.[a-z0-9-]+)+)/);
+  if (domainMatch?.[1]) return domainMatch[1];
+  return `ga4-${propId}.toantrung.local`;
+}
+
 export async function syncRealGoogleAnalytics(
   token: string,
   conn: StoredGoogleConnection | null,
@@ -233,12 +248,13 @@ export async function syncRealGoogleAnalytics(
             const views = parseInt(pRow.metricValues?.[0]?.value || '0', 10);
             const dur = parseFloat(pRow.metricValues?.[1]?.value || '0');
 
+            const normalizedPath = path.startsWith('/') ? path : `/${path}`;
             await upsertPlatformMetricIdempotent(prisma, {
               platform: 'ga4',
               accountPropertyId: propId,
               metricDate,
               grain: 'page',
-              pageUrlRaw: `https://${prop.displayName.toLowerCase().replace(/[^a-z0-9.-]/g, '')}${path}`,
+              pageUrlRaw: `https://${resolveGa4PropertyHostname(propId, prop.displayName)}${normalizedPath}`,
               pageViews: views,
               avgTimeOnPageSec: views > 0 ? Math.round((dur / views) * 10) / 10 : 0,
               isFinalized: false,
