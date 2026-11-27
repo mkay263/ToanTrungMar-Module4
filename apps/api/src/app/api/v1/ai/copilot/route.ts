@@ -1,6 +1,6 @@
 import { prisma } from '@toantrung/database';
 import { hasBaPermission, type RoleCode } from '@toantrung/contracts';
-import { jsonError, jsonSuccess } from '../../../../../core/http';
+import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import {
   bumpDomainRevisions,
   getOrComputeScopedCache,
@@ -295,6 +295,8 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const auth = await requireAuthenticatedSession(req, { requireCsrf: true });
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'ai_copilot_post', auth.user.id);
+  if (limited) return limited;
 
   let body: {
     action?: 'handover_brief' | 'seo_score' | 'update_finops_budget';

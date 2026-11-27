@@ -29,6 +29,14 @@ export class SectionErrorBoundary extends React.Component<
     };
   }
 
+  override componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    console.error(
+      `[SectionErrorBoundary] ${this.props.sectionTitle || 'Workspace'} encountered an error:`,
+      error,
+      info.componentStack,
+    );
+  }
+
   private handleReset = () => {
     this.setState({ hasError: false, errorMessage: null });
   };
@@ -74,6 +82,14 @@ export class SectionErrorBoundary extends React.Component<
   }
 }
 
+const KPI_GRID_COLS_CLASS: Record<number, string> = {
+  2: 'lg:grid-cols-2',
+  3: 'lg:grid-cols-3',
+  4: 'lg:grid-cols-4',
+  5: 'lg:grid-cols-5',
+  6: 'lg:grid-cols-6',
+};
+
 export function WorkspaceSkeletonShimmer({
   rows = 6,
   kpiCount = 4,
@@ -81,11 +97,13 @@ export function WorkspaceSkeletonShimmer({
   rows?: number;
   kpiCount?: number;
 }) {
+  const clampedCols = Math.min(6, Math.max(2, kpiCount));
+  const lgColsClass = KPI_GRID_COLS_CLASS[clampedCols] ?? 'lg:grid-cols-4';
   return (
     <div className="space-y-3.5 animate-in fade-in duration-150" aria-busy="true">
       {kpiCount > 0 && (
         <div
-          className={`grid grid-cols-2 lg:grid-cols-${Math.min(6, Math.max(2, kpiCount))} gap-3`}
+          className={`grid grid-cols-2 ${lgColsClass} gap-3`}
         >
           {Array.from({ length: kpiCount }).map((_, idx) => (
             <div

@@ -1,6 +1,6 @@
 import { prisma } from '@toantrung/database';
 import { ChangePasswordSchema, UpdateProfileSchema } from '@toantrung/contracts';
-import { getClientIp, jsonError, jsonSuccess } from '../../../../core/http';
+import { getClientIp, jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../core/http';
 import { requireAuthenticatedSession } from '../../../../core/permissions';
 import { ImageValidationError } from '../../../../core/storage/image-validator';
 import {
@@ -49,6 +49,8 @@ export async function GET(req: Request) {
 export async function PATCH(req: Request) {
   const auth = await requireAuthenticatedSession(req);
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'profile_patch', auth.user.id);
+  if (limited) return limited;
 
   const contentType = req.headers.get('content-type') || '';
 
@@ -190,6 +192,8 @@ export async function PATCH(req: Request) {
 export async function POST(req: Request) {
   const auth = await requireAuthenticatedSession(req);
   if (!auth.ok) return auth.response;
+  const limited = enforceMutationRateLimit(req, 'profile_post', auth.user.id);
+  if (limited) return limited;
 
   let body: unknown;
   try {

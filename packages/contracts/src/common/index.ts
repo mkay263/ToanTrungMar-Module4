@@ -460,8 +460,10 @@ export function isL3Effective(lead: {
   spamAdsExclusionStatus?: string | null;
   tracking?: { isRepeatLead?: boolean | null } | null;
 }): boolean {
+  const isIncludedBySpamPolicy =
+    !lead.isSpam || lead.spamAdsExclusionStatus === 'pending_confirm';
   return (
-    !lead.isSpam &&
+    isIncludedBySpamPolicy &&
     lead.spamAdsExclusionStatus !== 'auto_excluded' &&
     lead.spamAdsExclusionStatus !== 'confirmed_excluded' &&
     !lead.tracking?.isRepeatLead
@@ -474,13 +476,22 @@ export function getL2PrismaWhere() {
 
 export function getL3PrismaWhere() {
   return {
-    isSpam: false,
     spamAdsExclusionStatus: {
       notIn: ['auto_excluded', 'confirmed_excluded'],
     },
-    OR: [
-      { tracking: { is: null } },
-      { tracking: { isRepeatLead: false } },
+    AND: [
+      {
+        OR: [
+          { isSpam: false },
+          { isSpam: true, spamAdsExclusionStatus: 'pending_confirm' },
+        ],
+      },
+      {
+        OR: [
+          { tracking: { is: null } },
+          { tracking: { isRepeatLead: false } },
+        ],
+      },
     ],
   };
 }
