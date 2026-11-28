@@ -612,7 +612,7 @@ export const StudioChatThread = React.memo(function StudioChatThread({
                   }`}
                 >
                   <Zap className="h-3 w-3" />
-                  <span>Nháp 1K (~$0.02)</span>
+                  <span>Siêu tiết kiệm (~$0.01)</span>
                 </button>
                 <button
                   type="button"
@@ -624,7 +624,7 @@ export const StudioChatThread = React.memo(function StudioChatThread({
                   }`}
                 >
                   <Sparkles className="h-3 w-3" />
-                  <span>Final (~$0.10)</span>
+                  <span>Chốt HD (~$0.16)</span>
                 </button>
               </div>
 

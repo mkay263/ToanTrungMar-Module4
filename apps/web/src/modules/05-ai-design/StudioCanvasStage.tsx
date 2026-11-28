@@ -61,8 +61,10 @@ export interface StudioCanvasStageProps {
   uploadPhotoInputRef: React.MutableRefObject<HTMLInputElement | null>;
   canvasContainerRef: React.MutableRefObject<HTMLDivElement | null>;
   canvasRatioMode: '16:9' | 'fit_image';
+  setCanvasRatioMode?: React.Dispatch<React.SetStateAction<'16:9' | 'fit_image'>>;
   canvasRatio: number;
   imageFitMode: 'contain' | 'cover';
+  setImageFitMode?: React.Dispatch<React.SetStateAction<'contain' | 'cover'>>;
   ambientLightingMode: 'daylight' | 'night_glow' | 'stage_concert';
   ledBrightnessNits: number;
   draggingPointIdx: number | null;
@@ -109,8 +111,10 @@ export function StudioCanvasStage({
   uploadPhotoInputRef,
   canvasContainerRef,
   canvasRatioMode,
+  setCanvasRatioMode,
   canvasRatio,
   imageFitMode,
+  setImageFitMode,
   ambientLightingMode,
   ledBrightnessNits,
   draggingPointIdx,
@@ -130,6 +134,60 @@ export function StudioCanvasStage({
   showVersionDetails,
   setShowVersionDetails,
 }: StudioCanvasStageProps) {
+  const [exporting4k, setExporting4k] = React.useState(false);
+
+  const activeImageSrc =
+    showHandles || viewMode === 'original' || !currentVersion ? sitePhotoUrl : versionImageUrl;
+
+  const handleDownload4kUpscaled = React.useCallback(async () => {
+    if (!activeImageSrc || exporting4k) return;
+    setExporting4k(true);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new window.Image();
+        el.crossOrigin = 'anonymous';
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('Không thể tải ảnh để xuất 4K.'));
+        el.src = activeImageSrc;
+      });
+      const natW = img.naturalWidth || 1920;
+      const natH = img.naturalHeight || 1080;
+      const targetLongEdge = Math.max(3840, paramForm.bannerWidthPx || 3840);
+      const ratio = natW / natH;
+      const outW = ratio >= 1 ? targetLongEdge : Math.round(targetLongEdge * ratio);
+      const outH = ratio >= 1 ? Math.round(targetLongEdge / ratio) : targetLongEdge;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(4096, outW);
+      canvas.height = Math.min(4096, outH);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Trình duyệt không hỗ trợ Canvas 2D.');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      const dataUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = `ToanTrung-4K-${canvas.width}x${canvas.height}-v${currentVersion?.versionNumber || 1}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setSuccessToast(`Đã xuất ảnh 4K (${canvas.width}×${canvas.height}px) miễn phí ($0 token AI).`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể xuất ảnh 4K.');
+    } finally {
+      setExporting4k(false);
+    }
+  }, [
+    activeImageSrc,
+    exporting4k,
+    paramForm.bannerWidthPx,
+    currentVersion?.versionNumber,
+    setSuccessToast,
+    setError,
+  ]);
+
   return (
     <>
       {/* SINGLE-ROW COMPACT CANVAS TOOLBAR */}
@@ -195,8 +253,44 @@ export function StudioCanvasStage({
           )}
         </div>
 
-        {/* Right: Zoom + Download + Point Marking */}
+        {/* Right: Frame Mode + Zoom + Download (HD & 4K $0) + Point Marking */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {viewMode !== 'bom' && setCanvasRatioMode && setImageFitMode && (
+            <div
+              className="hidden xl:inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold"
+              title="Chuyển đổi khung hiển thị ảnh: Khớp ảnh gốc (không bị cắt mép) hoặc Khung 16:9"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setCanvasRatioMode('fit_image');
+                  setImageFitMode('contain');
+                }}
+                className={`rounded-lg px-2 py-0.5 transition ${
+                  canvasRatioMode === 'fit_image'
+                    ? 'bg-white text-[#0B1D48] shadow-2xs ring-1 ring-slate-200'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Khớp ảnh
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCanvasRatioMode('16:9');
+                  setImageFitMode('contain');
+                }}
+                className={`rounded-lg px-2 py-0.5 transition ${
+                  canvasRatioMode === '16:9'
+                    ? 'bg-white text-[#0B1D48] shadow-2xs ring-1 ring-slate-200'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                16:9
+              </button>
+            </div>
+          )}
+
           {viewMode !== 'bom' && (
             <div className="hidden lg:inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 px-1 py-0.5 text-[11px] font-bold text-slate-700 shadow-2xs">
               <button
@@ -261,19 +355,31 @@ export function StudioCanvasStage({
                 <span className="hidden sm:inline">Chưa có tệp</span>
               </button>
             ) : (
-              <a
-                href={
-                  showHandles || viewMode === 'original' || !currentVersion
-                    ? sitePhotoUrl
-                    : versionImageUrl
-                }
-                download={`ToanTrung-AI-v${currentVersion?.versionNumber || 1}-${paramForm.pixelPitch}.jpg`}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 shadow-2xs transition"
-                title="Tải ảnh HD đang xem về máy"
-              >
-                <Download className="h-3.5 w-3.5 text-slate-600" />
-                <span className="hidden sm:inline">Tải HD</span>
-              </a>
+              <div className="inline-flex items-center gap-1">
+                <a
+                  href={activeImageSrc}
+                  download={`ToanTrung-AI-v${currentVersion?.versionNumber || 1}-${paramForm.pixelPitch}.jpg`}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 shadow-2xs transition"
+                  title="Tải ảnh gốc đang xem về máy"
+                >
+                  <Download className="h-3.5 w-3.5 text-slate-600" />
+                  <span className="hidden sm:inline">Tải ảnh</span>
+                </a>
+                <button
+                  type="button"
+                  disabled={exporting4k}
+                  onClick={() => void handleDownload4kUpscaled()}
+                  className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 text-xs font-extrabold text-emerald-800 shadow-2xs transition disabled:opacity-50"
+                  title="Phóng nét 4K cục bộ trên trình duyệt — hoàn toàn miễn phí ($0 token AI)"
+                >
+                  {exporting4k ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 text-emerald-600" />
+                  )}
+                  <span className="hidden md:inline">Tải 4K ($0)</span>
+                </button>
+              </div>
             )
           )}
 
@@ -326,8 +432,14 @@ export function StudioCanvasStage({
         </div>
       </div>
 
-      {/* MAIN VIEWPORT: STUDIO STAGE */}
-      <div className="relative flex-1 min-h-0 overflow-hidden flex items-center justify-center rounded-xl bg-gradient-to-b from-slate-900 via-[#0E172A] to-slate-950 ring-1 ring-slate-900/10 [container-type:size]">
+      {/* MAIN VIEWPORT: CLEAN LIGHT STUDIO STAGE (ZERO BLACK BARS, ZERO CROPPED EDGES) */}
+      <div
+        className="relative flex-1 min-h-0 overflow-hidden flex items-center justify-center rounded-xl bg-[#EDF1F7] p-3 ring-1 ring-slate-200/90 [container-type:size]"
+        style={{
+          backgroundImage: 'radial-gradient(rgba(15, 23, 42, 0.08) 1px, transparent 1px)',
+          backgroundSize: '18px 18px',
+        }}
+      >
         {viewMode === 'bom' ? (
           <StudioBomMatrixView
             currentProject={currentProject}
@@ -379,8 +491,8 @@ export function StudioCanvasStage({
             onMouseLeave={onMouseUpCanvas}
             style={{
               aspectRatio: canvasRatioMode === '16:9' ? '16 / 9' : String(canvasRatio),
-              width: `min(100cqw, calc(100cqh * ${canvasRatio}))`,
-              height: `min(100cqh, calc(100cqw / ${canvasRatio}))`,
+              width: `min(calc(100cqw - 24px), calc((100cqh - 24px) * ${canvasRatio}))`,
+              height: `min(calc(100cqh - 24px), calc((100cqw - 24px) / ${canvasRatio}))`,
               maxHeight: '100%',
               maxWidth: '100%',
               transform: `scale(${zoomLevel / 100})`,
@@ -398,7 +510,7 @@ export function StudioCanvasStage({
                   ? 'none'
                   : 'transform 0.15s ease-out, filter 0.2s ease-out',
             }}
-            className={`relative select-none overflow-hidden rounded-xl bg-slate-900 shadow-lg ${
+            className={`relative select-none overflow-hidden rounded-xl bg-white shadow-md ring-1 ring-slate-300/80 ${
               showHandles ? 'cursor-crosshair' : viewMode === 'compare' ? 'cursor-ew-resize' : ''
             }`}
           >
@@ -423,7 +535,7 @@ export function StudioCanvasStage({
                       setNaturalImageRatio(img.naturalWidth / img.naturalHeight);
                     }
                   }}
-                  className={`h-full w-full ${imageFitMode === 'cover' ? 'object-cover' : 'object-contain'} bg-slate-950`}
+                  className={`h-full w-full ${imageFitMode === 'cover' ? 'object-cover' : 'object-contain'} bg-white`}
                 />
                 <div
                   className="absolute inset-0 overflow-hidden"
@@ -433,7 +545,7 @@ export function StudioCanvasStage({
                     data-testid="canvas-original-image"
                     src={sitePhotoUrl}
                     alt={selectedPhoto.name}
-                    className={`h-full w-full ${imageFitMode === 'cover' ? 'object-cover' : 'object-contain'} bg-slate-950`}
+                    className={`h-full w-full ${imageFitMode === 'cover' ? 'object-cover' : 'object-contain'} bg-white`}
                   />
                 </div>
                 <span className="pointer-events-none absolute left-3 top-3 rounded-lg bg-slate-900/80 px-2.5 py-1 text-[11px] font-extrabold text-white shadow">
@@ -470,7 +582,7 @@ export function StudioCanvasStage({
                     setNaturalImageRatio(img.naturalWidth / img.naturalHeight);
                   }
                 }}
-                className={`h-full w-full ${imageFitMode === 'cover' ? 'object-cover' : 'object-contain'} bg-slate-950`}
+                className={`h-full w-full ${imageFitMode === 'cover' ? 'object-cover' : 'object-contain'} bg-white`}
               />
             ) : (
               <img
@@ -493,7 +605,7 @@ export function StudioCanvasStage({
                     setNaturalImageRatio(img.naturalWidth / img.naturalHeight);
                   }
                 }}
-                className={`h-full w-full ${imageFitMode === 'cover' ? 'object-cover' : 'object-contain'} bg-slate-950`}
+                className={`h-full w-full ${imageFitMode === 'cover' ? 'object-cover' : 'object-contain'} bg-white`}
               />
             )}
 

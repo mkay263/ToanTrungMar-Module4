@@ -149,6 +149,7 @@ export class OpenAiImageProvider implements AiDesignProvider {
           form.append('model', apiModel);
           form.append('prompt', input.prompt);
           form.append('size', '1536x1024');
+          form.append('quality', input.quality === 'high_quality' ? 'high' : 'low');
           if (hasSitePhoto && input.referenceImageBuffer) {
             const blob = new Blob([new Uint8Array(input.referenceImageBuffer)], {
               type: input.referenceImageMimeType || 'image/png',
@@ -199,6 +200,13 @@ export class OpenAiImageProvider implements AiDesignProvider {
           prompt: input.prompt,
           n: 1,
           size: isGptImageModel ? '1536x1024' : '1024x1024',
+          quality: isGptImageModel
+            ? input.quality === 'high_quality'
+              ? 'high'
+              : 'low'
+            : input.quality === 'high_quality'
+              ? 'hd'
+              : 'standard',
         };
         if (!isGptImageModel) {
           bodyPayload.response_format = 'b64_json';
@@ -351,6 +359,7 @@ export class OpenAiImageProvider implements AiDesignProvider {
             'size',
             input.dimensions.widthPx >= input.dimensions.heightPx ? '1536x1024' : '1024x1536'
           );
+          form.append('quality', input.quality === 'high_quality' ? 'high' : 'low');
           if (hasSitePhoto && input.referenceImageBuffer) {
             const blob = new Blob([new Uint8Array(input.referenceImageBuffer)], {
               type: input.referenceImageMimeType || 'image/png',
@@ -405,6 +414,13 @@ export class OpenAiImageProvider implements AiDesignProvider {
             : input.dimensions.widthPx > input.dimensions.heightPx
               ? '1792x1024'
               : '1024x1792',
+          quality: isGptImageModel
+            ? input.quality === 'high_quality'
+              ? 'high'
+              : 'low'
+            : input.quality === 'high_quality'
+              ? 'hd'
+              : 'standard',
         };
         if (!isGptImageModel) {
           bodyPayload.response_format = 'b64_json';
