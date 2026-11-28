@@ -18,7 +18,7 @@ const EXTRA_DEMO_EMAILS = ['admin2@toantrung.vn', 'admin3@toantrung.vn'];
 const ALL_DEMO_EMAILS = Array.from(new Set([...LEGACY_DEMO_ACCOUNT_EMAILS, ...EXTRA_DEMO_EMAILS]));
 
 function createClient() {
-  const { explicitPostgresUrl, targetDbUrl } = resolveDatabaseTarget();
+  const { explicitPostgresUrl, targetDbUrl } = resolveDatabaseTarget({ includeWebEnv: true });
 
   if (explicitPostgresUrl) {
     process.env.PG_DATABASE_URL = explicitPostgresUrl;
