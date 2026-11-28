@@ -54,7 +54,6 @@ import {
   type VerticalNavItem,
 } from '@/components/common/VerticalSectionNav';
 import { ReportsPerformanceChart } from './ReportsPerformanceChart';
-import { PeriodBreakdownBar } from './PeriodBreakdownBar';
 import { PeriodBreakdownTable } from './PeriodBreakdownTable';
 import { ProductCatalogBreakdownPanel } from './ProductCatalogBreakdownPanel';
 import { ReportExcelImportModal } from './ReportExcelImportModal';
@@ -1058,30 +1057,6 @@ export function ReportsWorkspace() {
           </div>
         }
       />
-
-      {activeSection !== 'shared_files' && (
-        <PeriodBreakdownBar
-          granularity={granularity}
-          scope={scope}
-          resolvedStartDate={data?.scope.startDate}
-          resolvedEndDate={data?.scope.endDate}
-          onChangeGranularity={(next) => {
-            setGranularity(next);
-            saveRouteState('reports', {
-              ...(loadRouteState<Record<string, unknown>>('reports') || {}),
-              granularity: next,
-            });
-          }}
-          onApplyRange={(patch, nextGran) => {
-            setGranularity(nextGran);
-            saveRouteState('reports', {
-              ...(loadRouteState<Record<string, unknown>>('reports') || {}),
-              granularity: nextGran,
-            });
-            updateScope(patch);
-          }}
-        />
-      )}
 
       {error && (
         <div className="rounded-[12px] border border-red-200 bg-red-50 p-3 text-xs text-red-800 flex items-center gap-2">
