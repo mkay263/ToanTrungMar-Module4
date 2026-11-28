@@ -183,9 +183,19 @@ test('T02: seedCatalogOnly populates roles & 25 products without demo accounts o
     safeRm(tmpDir);
   });
   for (const sql of [mig1, mig2, mig3]) {
-    for (const stmt of sql.replace(/^\s*--.*$/gm, '').split(';').map((s) => s.trim()).filter(Boolean)) {
-      await client.$executeRawUnsafe(stmt);
-    }
+    const statements = sql
+      .replace(/^\s*--.*$/gm, '')
+      .split(';')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await client.$transaction(
+      async (tx) => {
+        for (const stmt of statements) {
+          await tx.$executeRawUnsafe(stmt);
+        }
+      },
+      { maxWait: 15000, timeout: 60000 },
+    );
   }
 
   await seedCatalogOnly(client);
