@@ -1198,8 +1198,14 @@ export async function getM02TrafficInteractionSpec(params?: {
     (s, c) => s + (campAggMap.get(c.campaignId)?.conversionsMicros ?? 0n),
     0n,
   );
-  const hasScopedAdsMetrics =
-    effectiveAdsAllWebsites || !scope.selectedWebsite
+  // Preserve synced/seeded DB Ads metrics across M02/M03/M04/Overview even when OAuth is currently disconnected,
+  // while keeping status='UNCONFIGURED' and returning null (never fake 0) when neither live OAuth nor DB facts exist.
+  const hasPersistedAdsMetrics = campaignList.some(
+    (c) => (c.dailyRows?.length || 0) > 0 || c.cost > 0 || c.impressions > 0 || c.clicks > 0,
+  );
+  const hasScopedAdsMetrics = hasPersistedAdsMetrics
+    ? true
+    : effectiveAdsAllWebsites || !scope.selectedWebsite
       ? hasConnectedAdsData
       : hasConnectedAdsData && campaignList.length > 0;
   const adsTotalCost = hasScopedAdsMetrics
@@ -1233,7 +1239,7 @@ export async function getM02TrafficInteractionSpec(params?: {
     string,
     { cost: number; conversions: number; clicks: number; impressions: number }
   >();
-  if (hasConnectedAdsData) {
+  if (hasConnectedAdsData || hasPersistedAdsMetrics) {
     for (const c of campaignList) {
       for (const d of c.dailyRows || []) {
         const cur = adsDayMap.get(d.date) || {
