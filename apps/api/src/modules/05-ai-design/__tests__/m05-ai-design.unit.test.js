@@ -766,3 +766,104 @@ test('M05-21: M05 Studio defaults canvas to fit_image + contain (no cropped bann
   assert.ok(stageSrc.includes('Tải 4K ($0)'));
   assert.ok(stageSrc.includes('Khớp ảnh'));
 });
+
+test('M05-22: resolveStudioApiConnectionState ignores local_sandbox/autoFallbackToLocal and surfaces SESSION_SECRET/HTTP errors accurately', () => {
+  const { resolveStudioApiConnectionState } = require(
+    path.join(V2_ROOT, 'apps/web/src/modules/05-ai-design/studio-api-status.ts'),
+  );
+
+  // 1. autoFallbackToLocal + local_sandbox only must NEVER show connected
+  const fallbackOnlyState = resolveStudioApiConnectionState({
+    providerStatus: {
+      defaultProviderId: 'google_imagen',
+      autoFallbackToLocal: true,
+      availableProviders: [
+        {
+          providerId: 'local_sandbox',
+          providerName: 'Dựng Phối Cảnh Nội Bộ',
+          isConfigured: true,
+          statusLabel: 'Luôn sẵn sàng ($0)',
+          activeModel: 'local-compositor-v2',
+        },
+        {
+          providerId: 'google_imagen',
+          providerName: 'Google Gemini / Imagen',
+          isConfigured: false,
+          statusLabel: 'Chưa gắn API Key',
+          activeModel: 'gemini-2.5-flash',
+        },
+      ],
+    },
+  });
+  assert.equal(fallbackOnlyState.health, 'unconfigured');
+
+  // 2. SESSION_SECRET vault decrypt failure must surface as error even with local fallback active
+  const vaultErrorState = resolveStudioApiConnectionState({
+    providerStatus: {
+      defaultProviderId: 'google_imagen',
+      autoFallbackToLocal: true,
+      availableProviders: [
+        {
+          providerId: 'local_sandbox',
+          isConfigured: true,
+          statusLabel: 'Luôn sẵn sàng',
+        },
+        {
+          providerId: 'google_imagen',
+          providerName: 'Google Gemini / Imagen',
+          isConfigured: false,
+          statusLabel:
+            'API Key đã lưu không giải mã được (SESSION_SECRET đã thay đổi) — vui lòng nhập lại Key',
+          activeModel: 'gemini-2.5-flash',
+        },
+      ],
+    },
+    selectedProviderId: 'google_imagen',
+  });
+  assert.equal(vaultErrorState.health, 'error');
+  assert.match(vaultErrorState.detail, /SESSION_SECRET/i);
+
+  // 3. Failed live test ping must override configured status to error
+  const failedPingState = resolveStudioApiConnectionState({
+    providerStatus: {
+      defaultProviderId: 'openai_dalle',
+      availableProviders: [
+        {
+          providerId: 'openai_dalle',
+          providerName: 'OpenAI Images',
+          isConfigured: true,
+          statusLabel: 'Đã kết nối',
+          activeModel: 'gpt-image-1',
+        },
+      ],
+    },
+    selectedProviderId: 'openai_dalle',
+    testAiResult: {
+      connected: false,
+      message: 'HTTP 401 Unauthorized: Incorrect API key provided',
+      latencyMs: 310,
+    },
+  });
+  assert.equal(failedPingState.health, 'error');
+  assert.match(failedPingState.detail, /401/);
+
+  // 4. Healthy Cloud provider resolves to connected with model details
+  const healthyState = resolveStudioApiConnectionState({
+    providerStatus: {
+      defaultProviderId: 'google_imagen',
+      availableProviders: [
+        {
+          providerId: 'google_imagen',
+          providerName: 'Google Gemini / Imagen',
+          isConfigured: true,
+          statusLabel: 'Sẵn sàng gọi Cloud AI',
+          activeModel: 'gemini-2.5-flash',
+        },
+      ],
+    },
+    selectedProviderId: 'google_imagen',
+  });
+  assert.equal(healthyState.health, 'connected');
+  assert.equal(healthyState.activeProviderId, 'google_imagen');
+  assert.equal(healthyState.activeModel, 'gemini-2.5-flash');
+});

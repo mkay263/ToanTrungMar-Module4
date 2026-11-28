@@ -22,7 +22,6 @@ import {
   CheckCircle2,
   Clock,
   Coins,
-  Cpu,
   Download,
   Edit2,
   Expand,
@@ -60,7 +59,7 @@ import {
   PinOff,
   X,
 } from 'lucide-react';
-import { apiRequest } from '@/core/http/client';
+import { apiRequest, peekApiCache } from '@/core/http/client';
 import { useSession } from '@/core/session/SessionContext';
 import dynamic from 'next/dynamic';
 const ModelRegistryModal = dynamic(
@@ -80,6 +79,7 @@ import { StudioCanvasStage } from './StudioCanvasStage';
 import { StudioChatThread } from './StudioChatThread';
 import { StudioPromptComposer } from './StudioPromptComposer';
 import { StudioVersionBranchStrip } from './StudioVersionBranchStrip';
+import { StudioApiStatusPill } from './StudioApiStatusPill';
 const AiFinOpsControlPanel = dynamic(
   () => import('@/core/components/common/AiFinOpsControlPanel'),
   { ssr: false },
@@ -156,6 +156,7 @@ export function AiDesignWorkspace() {
     autoDiscoveredModels,
     hydrateFromProviderStatus,
     handleQuickConnectGmailGemini,
+    handleTestProviderKey,
   } = useAiProviderConfig({
     csrfToken: user?.csrfToken,
     setError,
@@ -648,17 +649,42 @@ export function AiDesignWorkspace() {
       loadAbortRef.current = controller;
       const reqSeq = ++reqSeqRef.current;
 
-      if (!silent) {
+      type DesignListPayload = {
+        requests: DesignRequestItemDto[];
+        leadOptions: LeadOpt[];
+        productOptions: ProductOpt[];
+        providerStatus: ProviderStatusInfo;
+      };
+      const cachedDesign = !silent ? peekApiCache<DesignListPayload>('/api/v1/design') : null;
+      if (cachedDesign) {
+        const cachedList: DesignRequestItemDto[] = cachedDesign.requests || [];
+        setRequests(cachedList);
+        setLeadOptions(cachedDesign.leadOptions || []);
+        setProductOptions(cachedDesign.productOptions || []);
+        hydrateFromProviderStatus(cachedDesign.providerStatus, silent);
+        if (cachedList.length > 0) {
+          let targetId = preferredProjectId ?? selectedId;
+          if (!targetId && typeof window !== 'undefined') {
+            const urlParams = new URLSearchParams(window.location.search);
+            const fromUrl = Number(urlParams.get('projectId'));
+            const fromStorage = Number(window.localStorage.getItem(STORAGE_SELECTED_PROJECT_KEY));
+            if (Number.isInteger(fromUrl) && fromUrl > 0) {
+              targetId = fromUrl;
+            } else if (Number.isInteger(fromStorage) && fromStorage > 0) {
+              targetId = fromStorage;
+            }
+          }
+          const currentReq =
+            (targetId ? cachedList.find((r) => r.id === targetId) : null) || cachedList[0];
+          syncProjectSelection(currentReq);
+        }
+        setLoading(false);
+      } else if (!silent) {
         setLoading(true);
       }
       setError(null);
       try {
-        const data = await apiRequest<{
-          requests: DesignRequestItemDto[];
-          leadOptions: LeadOpt[];
-          productOptions: ProductOpt[];
-          providerStatus: ProviderStatusInfo;
-        }>('/api/v1/design', {
+        const data = await apiRequest<DesignListPayload>('/api/v1/design', {
           skipCache: Boolean(silent),
           signal: controller.signal,
         });
@@ -697,7 +723,7 @@ export function AiDesignWorkspace() {
         }
       }
     },
-    [selectedId, syncProjectSelection]
+    [selectedId, syncProjectSelection, hydrateFromProviderStatus]
   );
 
   useEffect(() => {
@@ -2340,7 +2366,6 @@ export function AiDesignWorkspace() {
     return w > 0 && h > 0 ? w / h : 16 / 9;
   })();
   const canvasRatio = canvasRatioMode === '16:9' ? 16 / 9 : (naturalImageRatio || projectAspectRatio);
-  const aiConnected = Boolean(providerStatus?.isConfigured);
 
   return (
     <div className="flex h-full w-full flex-col bg-[#F5F7FC] font-sans text-[#17253F] antialiased overflow-hidden select-none">
@@ -2485,28 +2510,32 @@ export function AiDesignWorkspace() {
             <span>Registry</span>
           </button>
 
-          <button
-            type="button"
-            data-testid="open-multi-ai-hub-btn"
-            onClick={() => {
-              const currentPid = selectedProviderId || providerStatus?.defaultProviderId || 'google_imagen';
-              setConfigModalProviderId(currentPid);
-              const cat = providerStatus?.availableProviders?.find((p) => p.providerId === currentPid);
+          <StudioApiStatusPill
+            providerStatus={providerStatus}
+            selectedProviderId={selectedProviderId}
+            selectedModelId={selectedModelId}
+            consultantModelName={consultantModelName}
+            testingAiConnection={testingAiConnection}
+            testAiResult={testAiResult}
+            onTestLiveConnection={async (pid, modelId, endpoint) => {
+              await handleTestProviderKey(pid, '', endpoint || '', modelId);
+            }}
+            onOpenKeyConfig={(tab, pid) => {
+              const targetPid =
+                pid || selectedProviderId || providerStatus?.defaultProviderId || 'google_imagen';
+              setConfigModalProviderId(targetPid);
+              const cat = providerStatus?.availableProviders?.find(
+                (p) => p.providerId === targetPid,
+              );
               if (cat) {
                 setConfigEndpointInput(cat.apiEndpoint || '');
                 setConfigCustomModelInput(cat.activeModel || selectedModelId || '');
               }
               setTestAiResult(null);
-              setAiModalTab('select_ai');
+              setAiModalTab(tab);
               setShowAiConfigModal(true);
             }}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 shadow-2xs transition hover:border-slate-300 hover:bg-slate-50 max-w-[205px]"
-            title={`Chọn Model từ API đã gắn: ${consultantModelName}`}
-          >
-            <span className={`h-2 w-2 rounded-full shrink-0 ${aiConnected ? 'bg-emerald-500' : 'bg-amber-400'}`} />
-            <Cpu className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-            <span className="truncate">{consultantModelName}</span>
-          </button>
+          />
 
           {/* Grouped Secondary File Actions */}
           <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 gap-0.5">

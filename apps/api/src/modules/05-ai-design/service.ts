@@ -389,7 +389,7 @@ export async function listDesignRequestsForUser(
   const cached = await getOrComputeScopedCache({
     key: `design:list:${user.roleCode}:${user.roleCode === 'SALES' ? user.id : 'all'}:p${page}:s${pageSize}`,
     domains: ['design', 'leads'],
-    ttlMs: 15_000,
+    ttlMs: 60_000,
     compute: async () => {
       const isAnonymizedLead = user.roleCode === 'DESIGNER';
       const requestScopeWhere =
