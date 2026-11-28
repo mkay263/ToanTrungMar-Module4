@@ -20,8 +20,10 @@ export async function POST(req: Request) {
     await logoutByToken(token, getClientIp(req));
   }
 
+  const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
   const isHttps =
-    req.headers.get('x-forwarded-proto') === 'https' || req.url.startsWith('https://');
+    forwardedProto === 'https' ||
+    (forwardedProto !== 'http' && req.url.startsWith('https://'));
   const response = jsonSuccess({ loggedOut: true }, 200);
   response.cookies.set(APP_CONFIG.sessionCookieName, '', {
     httpOnly: true,

@@ -28,6 +28,105 @@ function resolveIndependentSqliteUrl(): string {
   return toSqliteFileUrl(candidates[0]);
 }
 
+function resolveRepoRoot(): string {
+  const cwd = process.cwd();
+  const candidates = [
+    cwd,
+    path.resolve(cwd, '..', '..'),
+    path.resolve(__dirname, '..', '..', '..'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(path.join(candidate, 'packages', 'database', 'prisma'))) {
+      return candidate;
+    }
+  }
+  return cwd;
+}
+
+function loadRootEnvFallbackIfUnset(repoRoot: string): void {
+  const nodeEnv = (process.env.NODE_ENV || '').trim().toLowerCase();
+  if (nodeEnv === 'test' || (nodeEnv === 'production' && Boolean(process.env.DATABASE_URL))) {
+    return;
+  }
+  const envFiles = [
+    path.join(repoRoot, '.env.local'),
+    path.join(repoRoot, '.env'),
+    path.join(repoRoot, 'packages', 'database', '.env'),
+  ];
+  for (const filePath of envFiles) {
+    if (!fs.existsSync(filePath)) continue;
+    try {
+      const lines = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        const eqIdx = line.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const key = line.slice(0, eqIdx).trim().replace(/^export\s+/, '');
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || process.env[key] !== undefined) continue;
+        let value = line.slice(eqIdx + 1).trim();
+        if (
+          (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+          (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+        ) {
+          value = value.slice(1, -1);
+        }
+        process.env[key] = value;
+      }
+    } catch {
+      // Ignore unreadable local env file
+    }
+  }
+}
+
+const DEFAULT_SQLITE_SHORTHANDS = new Set([
+  './independent_v2.db',
+  'independent_v2.db',
+  './dev.db',
+  'dev.db',
+  './prisma/independent_v2.db',
+  'prisma/independent_v2.db',
+  './prisma/dev.db',
+  'prisma/dev.db',
+  './packages/database/prisma/independent_v2.db',
+  'packages/database/prisma/independent_v2.db',
+  './packages/database/prisma/dev.db',
+  'packages/database/prisma/dev.db',
+]);
+
+function normalizeRuntimeSqliteUrl(rawUrl: string | undefined, repoRoot: string): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) {
+    return resolveIndependentSqliteUrl();
+  }
+  if (!trimmed.startsWith('file:')) {
+    return trimmed;
+  }
+  const queryIdx = trimmed.indexOf('?');
+  const basePart = queryIdx === -1 ? trimmed : trimmed.slice(0, queryIdx);
+  const queryPart = queryIdx === -1 ? '' : trimmed.slice(queryIdx);
+  const rawFilePart = basePart.startsWith('file://')
+    ? basePart.slice('file://'.length)
+    : basePart.slice('file:'.length);
+  if (!rawFilePart || rawFilePart === ':memory:') {
+    return trimmed;
+  }
+  const normalizedSlashes = rawFilePart.replace(/\\/g, '/');
+  if (DEFAULT_SQLITE_SHORTHANDS.has(normalizedSlashes)) {
+    return `${resolveIndependentSqliteUrl()}${queryPart}`;
+  }
+  if (
+    normalizedSlashes.startsWith('./packages/database/') ||
+    normalizedSlashes.startsWith('packages/database/')
+  ) {
+    return `${toSqliteFileUrl(path.resolve(repoRoot, normalizedSlashes))}${queryPart}`;
+  }
+  return trimmed;
+}
+
+const repoRootDir = resolveRepoRoot();
+loadRootEnvFallbackIfUnset(repoRootDir);
+
 const explicitPostgresUrl =
   process.env.USE_POSTGRES_TRIAL === '1' && process.env.PG_DATABASE_URL
     ? process.env.PG_DATABASE_URL
@@ -36,12 +135,7 @@ const explicitPostgresUrl =
       : null;
 
 const resolvedDbUrl =
-  explicitPostgresUrl ??
-  (process.env.DATABASE_URL &&
-  process.env.DATABASE_URL !== 'file:./independent_v2.db' &&
-  process.env.DATABASE_URL !== 'file:./dev.db'
-    ? process.env.DATABASE_URL
-    : resolveIndependentSqliteUrl());
+  explicitPostgresUrl ?? normalizeRuntimeSqliteUrl(process.env.DATABASE_URL, repoRootDir);
 
 if (explicitPostgresUrl) {
   process.env.PG_DATABASE_URL = explicitPostgresUrl;

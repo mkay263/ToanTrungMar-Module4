@@ -4,9 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { seedCatalogOnly } = require('./seed');
-
-const defaultDbFile = path.resolve(__dirname, '../prisma/independent_v2.db').replace(/\\/g, '/');
-const defaultDbUrl = defaultDbFile.startsWith('/') ? `file://${defaultDbFile}` : `file:${defaultDbFile}`;
+const { resolveDatabaseTarget } = require('./env-loader');
 
 const FORBIDDEN_DEFAULT_PASSWORDS = new Set([
   'toantrung@2026',
@@ -38,25 +36,13 @@ function ensureSqliteParentDir(dbUrl) {
 }
 
 function getPrismaClient() {
-  const explicitPg =
-    process.env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(process.env.DATABASE_URL)
-      ? process.env.DATABASE_URL
-      : process.env.USE_POSTGRES_TRIAL === '1' && process.env.PG_DATABASE_URL
-        ? process.env.PG_DATABASE_URL
-        : null;
+  const { explicitPostgresUrl, targetDbUrl } = resolveDatabaseTarget();
 
-  if (explicitPg) {
-    process.env.PG_DATABASE_URL = explicitPg;
+  if (explicitPostgresUrl) {
+    process.env.PG_DATABASE_URL = explicitPostgresUrl;
     const { PrismaClient } = require('../generated/postgres-client');
-    return new PrismaClient({ datasources: { db: { url: explicitPg } } });
+    return new PrismaClient({ datasources: { db: { url: explicitPostgresUrl } } });
   }
-
-  const targetDbUrl =
-    process.env.DATABASE_URL &&
-    process.env.DATABASE_URL !== 'file:./independent_v2.db' &&
-    process.env.DATABASE_URL !== 'file:./dev.db'
-      ? process.env.DATABASE_URL
-      : defaultDbUrl;
 
   process.env.DATABASE_URL = targetDbUrl;
   ensureSqliteParentDir(targetDbUrl);

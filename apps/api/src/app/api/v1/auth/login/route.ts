@@ -1,7 +1,15 @@
 import { LoginRequestSchema } from '@toantrung/contracts';
 import { APP_CONFIG } from '../../../../../core/config';
 import { checkRateLimit, getClientIp, jsonError, jsonSuccess } from '../../../../../core/http';
+import { logServerEvent } from '../../../../../core/logging/logger';
 import { authenticateUser, AuthServiceError } from '../../../../../core/auth/service';
+
+function isRequestHttps(req: Request): boolean {
+  const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  if (forwardedProto === 'https') return true;
+  if (forwardedProto === 'http') return false;
+  return req.url.startsWith('https://');
+}
 
 export async function POST(req: Request) {
   const ip = getClientIp(req);
@@ -38,8 +46,7 @@ export async function POST(req: Request) {
       userAgent: req.headers.get('user-agent') || undefined,
     });
 
-    const isHttps =
-      req.headers.get('x-forwarded-proto') === 'https' || req.url.startsWith('https://');
+    const isHttps = isRequestHttps(req);
     const response = jsonSuccess({ user: result.user }, 200);
     response.cookies.set(APP_CONFIG.sessionCookieName, result.rawSessionToken, {
       httpOnly: true,
@@ -54,9 +61,17 @@ export async function POST(req: Request) {
     if (err instanceof AuthServiceError) {
       return jsonError(err.code, err.message, err.status);
     }
+    const errObj = err instanceof Error ? err : null;
+    const prismaCode =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : undefined;
+    logServerEvent('error', 'auth', 'Login failed due to database or runtime error', {
+      errorName: errObj?.name || 'UnknownError',
+      prismaCode,
+      errorMessage: errObj?.message?.slice(0, 300) || String(err).slice(0, 300),
+    });
     return jsonError(
       'AUTH_UNAVAILABLE',
-      'Dịch vụ xác thực hiện chưa kết nối cơ sở dữ liệu.',
+      'Dịch vụ xác thực hiện chưa kết nối cơ sở dữ liệu (kiểm tra DATABASE_URL và chạy npm run db:push && npm run db:seed:demo).',
       503,
     );
   }

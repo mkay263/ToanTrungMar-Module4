@@ -2,15 +2,23 @@
 
 Monorepo Next.js + Prisma. Toàn bộ Core (đăng nhập, phân quyền 8 vai trò BA, tài khoản, hồ sơ, thông báo, cài đặt thương hiệu) và **5 module nghiệp vụ (`01-leads` → `05-ai-design`)** đã được triển khai hoàn chỉnh theo đặc tả BA.
 
-## Chạy nhanh
+## Chạy nhanh (Local Dev trên máy mới)
 
 ```bash
 npm install
 npm run db:generate
 npm run db:push
-npm run db:seed
-npm run dev        # http://localhost:3000
+npm run db:seed:demo     # Tạo 8 vai trò BA, 25 sản phẩm, 9 tài khoản demo & dữ liệu mẫu
+npm run dev              # http://localhost:3000
 ```
+
+> **Tài khoản demo mặc định (chỉ Local Dev):** `admin@toantrung.vn` / `ToanTrung@2026` (hoặc `sales@toantrung.vn`, `marketing@toantrung.vn`, `designer@toantrung.vn`, `ads@toantrung.vn`, `mkt.lead@toantrung.vn`, `sales.lead@toantrung.vn`, `bod@toantrung.vn`).
+>
+> **Lưu ý về `npm run db:seed` vs `npm run db:seed:demo`:**
+> - `npm run db:seed` (mặc định `catalog-only`) chỉ nạp 8 vai trò BA & 25 sản phẩm, **không tạo tài khoản** để tránh lọt tài khoản mẫu lên production.
+> - Nếu chạy máy mới để dev/test, dùng `npm run db:seed:demo`.
+> - Nếu triển khai thật (production/staging với PostgreSQL/Neon), chạy `npm run release:migrate` rồi tạo tài khoản Admin thật bằng `npm run db:provision:admin`.
+> - Nếu tạo file `.env` từ `.env.example`, chỉ cần 1 file `.env` ở thư mục gốc repo (hệ thống tự đồng bộ sang `apps/web` và `packages/database`). Khi dùng `npm run db:seed:demo` ở local, đảm bảo `SKIP_SEED_ACCOUNTS="false"`.
 
 ## Kiểm thử & Governance
 

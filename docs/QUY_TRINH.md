@@ -8,8 +8,10 @@ Gộp từ các file cũ: lệnh chạy, Git, task, bàn giao AI, kiểm tra ph�
 | --- | --- |
 | Cài thư viện (lần đầu) | `npm install` |
 | Sinh Prisma Client | `npm run db:generate` |
-| Tạo/cập nhật bảng SQLite local | `npm run db:push` |
-| Nạp 8 vai trò, thương hiệu mặc định, tài khoản demo (chỉ dev) | `npm run db:seed` |
+| Tạo/cập nhật bảng SQLite local (tự nhận `.env` hoặc mặc định SQLite) | `npm run db:push` |
+| Nạp danh mục chuẩn BA (8 vai trò, 25 sản phẩm, KHÔNG tạo tài khoản) | `npm run db:seed` |
+| Nạp tài khoản demo & dữ liệu mẫu đầy đủ cho 5 module (chỉ dev local) | `npm run db:seed:demo` |
+| Tạo tài khoản Admin thật (môi trường triển khai) | `npm run db:provision:admin` |
 | Chạy web + API tại http://localhost:3000 | `npm run dev` |
 | Kiểm tra kiểu TypeScript cả 4 workspace | `npm run typecheck` |
 | Test bảo mật Core (hash, RBAC, lọc ảnh, khung cắt, chặn leo quyền) | `npm run test:core` |
