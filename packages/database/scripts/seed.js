@@ -5,7 +5,9 @@ const path = require('node:path');
 const { resolveDatabaseTarget } = require('./env-loader');
 
 function resolveTargetDatabase() {
-  const { isPostgres, explicitPostgresUrl, targetDbUrl } = resolveDatabaseTarget();
+  const { isPostgres, explicitPostgresUrl, targetDbUrl } = resolveDatabaseTarget({
+    includeWebEnv: true,
+  });
   return {
     isPostgres,
     explicitPostgresUrl,

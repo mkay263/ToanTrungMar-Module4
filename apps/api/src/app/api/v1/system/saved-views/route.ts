@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { prisma } from '@toantrung/database';
 import type { RoleCode } from '@toantrung/contracts';
+import { bumpDomainRevisions } from '../../../../../core/cache/server-data-cache';
 import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { requireAuthenticatedSession } from '../../../../../core/permissions';
 
@@ -161,6 +162,8 @@ export async function POST(req: Request) {
     },
   });
 
+  bumpDomainRevisions(['leads'], 'saved_view_updated');
+
   return jsonSuccess({
     saved: newView,
     views: [...getDefaultPresetsForRole(auth.user.roleCode), ...nextList],
@@ -194,6 +197,8 @@ export async function DELETE(req: Request) {
       updatedById: auth.user.id,
     },
   });
+
+  bumpDomainRevisions(['leads'], 'saved_view_deleted');
 
   return jsonSuccess({
     views: [...getDefaultPresetsForRole(auth.user.roleCode), ...nextList],

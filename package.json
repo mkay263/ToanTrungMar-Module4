@@ -26,6 +26,7 @@
     "db:provision:admin": "npm --workspace @toantrung/database run db:provision:admin",
     "db:disable-demo-accounts": "npm --workspace @toantrung/database run db:disable-demo-accounts",
     "db:rotate-neon": "node scripts/rotate-neon-env.js",
+    "db:sync:verify": "node scripts/verify-be-db-sync.js",
     "test": "npm run test:core && npm run test:modules",
     "test:core": "node --test --test-concurrency=1 apps/api/src/core/__tests__/*.test.js",
     "test:modules": "node --test --test-concurrency=1 apps/api/src/modules/*/__tests__/*.test.js",

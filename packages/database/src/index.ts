@@ -45,10 +45,14 @@ function resolveRepoRoot(): string {
 
 function loadRootEnvFallbackIfUnset(repoRoot: string): void {
   const nodeEnv = (process.env.NODE_ENV || '').trim().toLowerCase();
-  if (nodeEnv === 'test' || (nodeEnv === 'production' && Boolean(process.env.DATABASE_URL))) {
+  const hasExplicitDbUrl =
+    typeof process.env.DATABASE_URL === 'string' && process.env.DATABASE_URL.trim().length > 0;
+  if (nodeEnv === 'test' || hasExplicitDbUrl) {
     return;
   }
   const envFiles = [
+    path.join(repoRoot, 'apps', 'web', '.env.local'),
+    path.join(repoRoot, 'apps', 'web', '.env'),
     path.join(repoRoot, '.env.local'),
     path.join(repoRoot, '.env'),
     path.join(repoRoot, 'packages', 'database', '.env'),

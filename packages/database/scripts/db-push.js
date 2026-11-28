@@ -6,7 +6,7 @@ const { spawnSync } = require('node:child_process');
 const { resolveDatabaseTarget } = require('./env-loader');
 
 const packageDir = path.resolve(__dirname, '..');
-const { repoRoot, isPostgres, targetDbUrl } = resolveDatabaseTarget();
+const { repoRoot, isPostgres, targetDbUrl } = resolveDatabaseTarget({ includeWebEnv: true });
 
 if (isPostgres) {
   console.log(
