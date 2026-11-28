@@ -11,9 +11,7 @@ import {
   Calendar,
   CheckCircle2,
   ChevronDown,
-  Calculator,
   Clock,
-  Columns2,
   Crown,
   Download,
   FileText,
@@ -96,21 +94,8 @@ const LeadRiskAndFraudModals = dynamic(
   () => import('./LeadRiskAndFraudModals'),
   { ssr: false },
 );
-const LeadSavedSmartViewsBar = dynamic(
-  () => import('./LeadSavedSmartViewsBar'),
-  { ssr: false },
-);
-const LedTechnicalSpecSheetModal = dynamic(
-  () => import('./LedTechnicalSpecSheetModal'),
-  { ssr: false },
-);
-const LeadSplitTriageView = dynamic(
-  () => import('./LeadSplitTriageView'),
-  { ssr: false },
-);
 import { LeadSummaryAndRemindersBar } from './LeadSummaryAndRemindersBar';
 import { LeadListAndKanbanView } from './LeadListAndKanbanView';
-import { LeadBulkActionBar } from './LeadBulkActionBar';
 import { LeadDetailModal } from './LeadDetailModal';
 
 import {
@@ -136,8 +121,6 @@ export function LeadsWorkspace() {
   const [leads, setLeads] = useState<LeadItemDto[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showLedSpecModal, setShowLedSpecModal] = useState(false);
-  const [ledSpecTargetLead, setLedSpecTargetLead] = useState<LeadItemDto | null>(null);
 
   const {
     currentPage,
@@ -200,10 +183,6 @@ export function LeadsWorkspace() {
     userEmail: user?.email,
     leadsCount: leads.length,
     onQuickActionCreateLead: () => setShowCreateModal(true),
-    onQuickActionLedSpec: () => {
-      setLedSpecTargetLead(null);
-      setShowLedSpecModal(true);
-    },
   });
 
   const savedScrollTopRef = useRef<number>(0);
@@ -235,35 +214,6 @@ export function LeadsWorkspace() {
   const isDetailDirtyRef = useRef<boolean>(false);
 
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
-  const [bulkSelectedLeadIds, setBulkSelectedLeadIds] = useState<number[]>([]);
-  const canBulkReassign = Boolean(user && hasBaPermission(user.roleCode, 'LEAD_REASSIGN'));
-  const canBulkUpdatePipeline = Boolean(
-    user && hasBaPermission(user.roleCode, 'LEAD_UPDATE_PIPELINE'),
-  );
-  const canUseBulkSelection = canBulkReassign || canBulkUpdatePipeline;
-
-  useEffect(() => {
-    setBulkSelectedLeadIds([]);
-  }, [currentPage, statusFilter, sourceWebsiteFilter, viewMode, specialAlertFilter, reminderFilter]);
-
-  const handleToggleBulkLead = useCallback((leadId: number) => {
-    setBulkSelectedLeadIds((prev) =>
-      prev.includes(leadId) ? prev.filter((id) => id !== leadId) : [...prev, leadId],
-    );
-  }, []);
-
-  const handleToggleBulkSelectAllVisible = useCallback((visibleIds: number[]) => {
-    setBulkSelectedLeadIds((prev) => {
-      const prevSet = new Set(prev);
-      const allSelected = visibleIds.length > 0 && visibleIds.every((id) => prevSet.has(id));
-      if (allSelected) {
-        return prev.filter((id) => !visibleIds.includes(id));
-      }
-      const merged = new Set(prev);
-      for (const id of visibleIds) merged.add(id);
-      return Array.from(merged);
-    });
-  }, []);
   const [leadDetailTab, setLeadDetailTab] = useState<
     'info' | 'pipeline' | 'attachments' | 'activity'
   >('info');
@@ -2301,7 +2251,6 @@ export function LeadsWorkspace() {
         isReceivingLeads={isReceivingLeads}
         onToggleReceivingStatus={handleToggleReceivingStatus}
         exportHref={exportHref}
-        selectedLead={selectedLead ?? null}
         products={products}
         salesOptions={salesOptions}
         priceCheckAlerts={priceCheckAlerts}
@@ -2345,10 +2294,6 @@ export function LeadsWorkspace() {
         setCurrentPage={setCurrentPage}
         hasAnyActiveFilter={hasAnyActiveFilter}
         onResetAllFilters={handleResetAllFilters}
-        onOpenLedSpec={(targetLead) => {
-          setLedSpecTargetLead(targetLead);
-          setShowLedSpecModal(true);
-        }}
         onOpenImportModal={() => {
           setImportPreviewRows([]);
           setImportFileName(null);
@@ -2400,44 +2345,7 @@ export function LeadsWorkspace() {
         </div>
       )}
 
-      <LeadSavedSmartViewsBar
-        user={user}
-        currentFilters={{
-          statusFilter,
-          sourceWebsiteFilter,
-          overdueOnly,
-          unreceivedOnly,
-          specialAlertFilter,
-        }}
-        onApplyView={(f) => {
-          setStatusFilter(f.statusFilter || 'all');
-          setSourceWebsiteFilter(f.sourceWebsiteFilter || 'all');
-          setOverdueOnly(Boolean(f.overdueOnly));
-          setUnreceivedOnly(Boolean(f.unreceivedOnly));
-          setSpecialAlertFilter((f.specialAlertFilter as typeof specialAlertFilter) || 'none');
-          setReminderFilter('none');
-          setCurrentPage(1);
-        }}
-      />
-
-      {/* Main Content: Table View vs Split-View vs Kanban View */}
-      {!loading && viewMode === 'table' && canUseBulkSelection && bulkSelectedLeadIds.length > 0 && (
-        <LeadBulkActionBar
-          selectedIds={bulkSelectedLeadIds}
-          canReassign={canBulkReassign}
-          canUpdatePipeline={canBulkUpdatePipeline}
-          salesOptions={salesOptions}
-          csrfToken={user?.csrfToken}
-          onClearSelection={() => setBulkSelectedLeadIds([])}
-          onCompleted={async (_result, summaryMessage) => {
-            setBulkSelectedLeadIds([]);
-            setErrorMsg(null);
-            setFeedbackMsg(summaryMessage);
-            await fetchLeads();
-          }}
-          onError={(msg) => setErrorMsg(msg)}
-        />
-      )}
+      {/* Main Content: Table View vs Kanban View */}
       {loading ? (
         <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs space-y-3 animate-pulse">
           <div className="h-10 bg-slate-100 rounded-xl w-full" />
@@ -2445,27 +2353,9 @@ export function LeadsWorkspace() {
             <div key={idx} className="h-14 bg-slate-50 rounded-xl w-full border border-slate-100" />
           ))}
         </div>
-      ) : viewMode === 'split' ? (
-        <LeadSplitTriageView
-          leads={displayedLeads}
-          allScopedLeads={leads}
-          user={user}
-          canEditLead={canEditLead}
-          onOpenFullModal={(leadId) => {
-            setSelectedLeadId(leadId);
-            setLeadDetailTab('info');
-          }}
-          onOpenLedSpec={(targetLead) => {
-            setLedSpecTargetLead(targetLead);
-            setShowLedSpecModal(true);
-          }}
-          onRefreshLeads={fetchLeads}
-          onFeedback={(msg) => setFeedbackMsg(msg)}
-          onError={(msg) => setErrorMsg(msg)}
-        />
       ) : (
         <LeadListAndKanbanView
-          mode={viewMode === 'table' ? 'table' : 'kanban'}
+          mode={viewMode === 'kanban' ? 'kanban' : 'table'}
           leads={leads}
           displayedLeads={displayedLeads}
           paginatedLeads={paginatedLeads}
@@ -2483,10 +2373,6 @@ export function LeadsWorkspace() {
             setLeadDetailTab('info');
           }}
           onOpenInvestigative={(lead) => setInvestigativeLead(lead)}
-          selectionEnabled={viewMode === 'table' && canUseBulkSelection}
-          selectedLeadIds={bulkSelectedLeadIds}
-          onToggleLeadSelect={handleToggleBulkLead}
-          onToggleSelectAllVisible={handleToggleBulkSelectAllVisible}
         />
       )}
 
@@ -2534,19 +2420,6 @@ export function LeadsWorkspace() {
           onClose={() => setShowProductCatalogModal(false)}
           csrfToken={user?.csrfToken}
           onCatalogUpdated={() => fetchLeads(true)}
-        />
-      )}
-
-      {showLedSpecModal && (
-        <LedTechnicalSpecSheetModal
-          open={showLedSpecModal}
-          onClose={() => setShowLedSpecModal(false)}
-          user={user}
-          lead={ledSpecTargetLead || selectedLead || null}
-          onSavedToLead={(msg) => {
-            setFeedbackMsg(msg);
-            void fetchLeads();
-          }}
         />
       )}
 
