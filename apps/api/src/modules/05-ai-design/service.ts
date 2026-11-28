@@ -10,6 +10,12 @@ import {
   ConcurrencyConflictError,
   recordAiUsageAttempt,
 } from '@toantrung/database';
+import {
+  buildCompactRefinerSystemPrompt,
+  buildHighQualityStructuredPrompt,
+  computeCompactLedSpecTag,
+  rankCostOptimalChatModel,
+} from './led-ai-playbook';
 import { APP_CONFIG } from '../../core/config';
 import {
   DESIGN_TASK_LABELS,
@@ -2379,10 +2385,17 @@ export async function preparePromptPreviewForDesign(
   const bannerW = input.designBrief?.outputWidthPx || currentMeta.bannerWidthPx || 1536;
   const bannerH = input.designBrief?.outputHeightPx || currentMeta.bannerHeightPx || 1024;
 
+  const computedSpecTag = computeCompactLedSpecTag({
+    widthM,
+    heightM,
+    pitch,
+    screenStyle,
+    cabinetModelCode: currentMeta.cabinetModelCode,
+  });
   const designSpecsSummary =
     workflow === 'banner'
       ? `Banner/Poster ${bannerW}×${bannerH}px (${aspectRatio})`
-      : `Màn hình LED ${pitch} · ${widthM}m × ${heightM}m (${screenStyle === 'curved' ? 'Cong' : screenStyle === 'corner_90' ? 'Góc 90°' : 'Phẳng'}) · Tỷ lệ ${aspectRatio}`;
+      : `${computedSpecTag.compactSummary} · Tỷ lệ ${aspectRatio}`;
 
   // Count successful Cloud image renders used in this project (soft quota guardrail = 5)
   const cloudRendersUsedInProject = await prisma.aiUsageLog.count({
@@ -2398,45 +2411,64 @@ export async function preparePromptPreviewForDesign(
       ? `Dự án đã dùng ${cloudRendersUsedInProject}/${projectSoftQuotaLimit} lượt tạo ảnh Cloud. Hãy rà kỹ Prompt bên dưới hoặc giữ chế độ Nháp 1K để tránh lãng phí token.`
       : null;
 
-  // Build deterministic zero-token structured prompt fallback
-  const buildLocalStructuredPrompt = (): string => {
-    const prefix = workflow === 'banner' ? '@TaoAnhPoster:' : '@TaoAnh:';
-    const anchorClause = sourceVersionObj
-      ? `Giữ nguyên bố cục cốt lõi từ ${sourceLabel}, chỉ áp dụng đúng thay đổi mới:`
-      : workflow === 'banner'
-        ? `Thiết kế ấn phẩm quảng cáo Toàn Trung LED (${bannerW}×${bannerH}px, tỷ lệ ${aspectRatio}), bố cục gọn gàng, chữ rõ nét, ánh sáng thương hiệu hiện đại:`
-        : `Phối cảnh lắp đặt ${designSpecsSummary}, giữ nguyên kiến trúc hiện trạng, ánh sáng phản chiếu tự nhiên, không sai lệch tỷ lệ màn hình:`;
-    return `${prefix} ${anchorClause} ${cleanIdea}`;
-  };
-
-  let refinedPrompt = buildLocalStructuredPrompt();
+  // Deterministic $0 high-quality structured prompt from Toàn Trung Playbook
+  const includeSpecCallout =
+    workflow === 'perspective_3d' &&
+    /số\s*liệu|thông\s*số|kích\s*thước|bản\s*vẽ|chú\s*thích|callout|m2|m²|mm\b/i.test(cleanIdea);
+  let refinedPrompt = buildHighQualityStructuredPrompt({
+    workflow,
+    cleanIdea,
+    widthM,
+    heightM,
+    bannerWidthPx: bannerW,
+    bannerHeightPx: bannerH,
+    aspectRatio,
+    pitch,
+    screenStyle,
+    cabinetModelCode: currentMeta.cabinetModelCode,
+    sourceLabel,
+    isBranchEdit: Boolean(sourceVersionObj),
+    includeSpecCallout,
+  });
   let refinerSource: 'gemini_text' | 'local_structured' = 'local_structured';
   let estimatedTextTokens = 0;
 
-  // Optional cheap text-only refinement using gemini-2.5-flash (ZERO image API call!)
+  // Optional cheap text-only refinement using Gemini Flash OR 3rd-party OpenAI-compatible cheap chat model (ZERO image API call!)
   const { config: aiCatalogCfg } = AiDesignProviderFactory.getCatalog();
   const geminiCred = resolveEffectiveProviderCredential('google_imagen', aiCatalogCfg);
-  const shouldCallGeminiText =
-    Boolean(geminiCred.apiKey) &&
-    process.env.NODE_ENV !== 'test' &&
-    !process.env.DISABLE_GEMINI_PROMPT_REFINER;
+  const customCred = resolveEffectiveProviderCredential('custom_endpoint', aiCatalogCfg);
+  const openAiCred = resolveEffectiveProviderCredential('openai_dalle', aiCatalogCfg);
+  const canCallRemoteRefiner =
+    process.env.NODE_ENV !== 'test' && !process.env.DISABLE_GEMINI_PROMPT_REFINER;
 
-  if (shouldCallGeminiText && geminiCred.apiKey) {
+  const systemPrompt = buildCompactRefinerSystemPrompt({
+    workflow,
+    designSpecsSummary,
+    sourceLabel,
+    isBranchEdit: Boolean(sourceVersionObj),
+    includeSpecCallout,
+  });
+
+  const applyCandidateRefinedPrompt = (candidateText: string | undefined, tokensUsed?: number) => {
+    if (!candidateText || candidateText.length < 12 || containsCustomerPiiInPrompt(candidateText).hasPii) {
+      return false;
+    }
+    const normalized = candidateText.replace(/^["'`]+|["'`]+$/g, '').trim();
+    const hasTag = DAO_TAO_ANH_REGEX.test(normalized) || DAO_TAO_ANH_POSTER_REGEX.test(normalized);
+    refinedPrompt = hasTag
+      ? normalized
+      : `${workflow === 'banner' ? '@TaoAnhPoster:' : '@TaoAnh:'} ${normalized}`;
+    refinerSource = 'gemini_text';
+    estimatedTextTokens =
+      tokensUsed ||
+      Math.max(60, Math.round((systemPrompt.length + cleanIdea.length + refinedPrompt.length) / 3.5));
+    return true;
+  };
+
+  if (canCallRemoteRefiner && geminiCred.apiKey) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 7000);
     try {
-      const systemPrompt = [
-        'Bạn là Chuyên gia tối ưu Prompt thiết kế hình ảnh LED Toàn Trung.',
-        'Nhiệm vụ: Viết lại ý tưởng thô của người dùng thành 1 câu lệnh ngắn gọn, sắc nét, tự đầy đủ ngữ cảnh (tối đa 75 từ tiếng Việt) để gửi sang API tạo ảnh.',
-        'Quy tắc bắt buộc:',
-        '- KHÔNG hỏi ngược lại, KHÔNG giải thích dài dòng, KHÔNG tạo markdown bullet.',
-        '- Giữ đúng tiền tố lệnh gốc (' + (workflow === 'banner' ? '@TaoAnhPoster:' : '@TaoAnh:') + ').',
-        '- Không bịa thông tin khách hàng/PII, giữ nguyên thông số kỹ thuật: ' + designSpecsSummary + '.',
-        sourceVersionObj
-          ? `- Đang rẽ nhánh chỉnh sửa trực tiếp từ ${sourceLabel}: chỉ giữ đúng yêu cầu sửa đổi mới, không nhắc lại lỗi các phiên bản trước.`
-          : '- Mô tả rõ bố cục, ánh sáng, chất liệu màn hình LED sắc nét, chuyên nghiệp.',
-      ].join('\n');
-
       const resp = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiCred.apiKey)}`,
         {
@@ -2451,8 +2483,8 @@ export async function preparePromptPreviewForDesign(
               },
             ],
             generationConfig: {
-              temperature: 0.35,
-              maxOutputTokens: 220,
+              temperature: 0.3,
+              maxOutputTokens: 200,
             },
           }),
         }
@@ -2462,23 +2494,73 @@ export async function preparePromptPreviewForDesign(
           candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
           usageMetadata?: { totalTokenCount?: number };
         };
-        const candidateText = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-        if (candidateText && candidateText.length >= 12 && !containsCustomerPiiInPrompt(candidateText).hasPii) {
-          const normalized = candidateText.replace(/^["'`]+|["'`]+$/g, '').trim();
-          const hasTag = DAO_TAO_ANH_REGEX.test(normalized) || DAO_TAO_ANH_POSTER_REGEX.test(normalized);
-          refinedPrompt = hasTag
-            ? normalized
-            : `${workflow === 'banner' ? '@TaoAnhPoster:' : '@TaoAnh:'} ${normalized}`;
-          refinerSource = 'gemini_text';
-          estimatedTextTokens =
-            json.usageMetadata?.totalTokenCount ||
-            Math.max(60, Math.round((systemPrompt.length + cleanIdea.length + refinedPrompt.length) / 3.5));
-        }
+        applyCandidateRefinedPrompt(
+          json.candidates?.[0]?.content?.parts?.[0]?.text?.trim(),
+          json.usageMetadata?.totalTokenCount,
+        );
       }
     } catch {
-      // Gracefully keep deterministic local_structured prompt (0 tokens)
+      // Gracefully fall through to 3rd-party gateway or deterministic $0 prompt
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  // Fallback Step-1 text refiner via 3rd-party / OpenAI-compatible cheap chat model if Gemini did not refine
+  if (canCallRemoteRefiner && refinerSource === 'local_structured') {
+    const gwKey = customCred.apiKey || openAiCred.apiKey;
+    const gwRawBase = customCred.apiKey
+      ? customCred.apiEndpoint || 'https://api.openai.com/v1'
+      : openAiCred.apiEndpoint || 'https://api.openai.com/v1';
+    if (gwKey) {
+      const cleanBase = gwRawBase
+        .replace(/\/(images\/generations|images\/edits|chat\/completions|models).*$/i, '')
+        .replace(/\/+$/, '');
+      const chatUrl = cleanBase.endsWith('/v1') ? `${cleanBase}/chat/completions` : `${cleanBase}/v1/chat/completions`;
+      const discoveredCheap = (
+        aiCatalogCfg.providers.custom_endpoint?.discoveredModels ||
+        aiCatalogCfg.providers.openai_dalle?.discoveredModels ||
+        []
+      )
+        .map((m) => m.id.trim())
+        .filter((id) => id && AiDesignProviderFactory.isChatOnlyModel(id))
+        .sort((a, b) => rankCostOptimalChatModel(a) - rankCostOptimalChatModel(b));
+      const cheapModel = discoveredCheap[0] || 'gpt-4o-mini';
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      try {
+        const resp = await fetch(chatUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${gwKey}`,
+            'Content-Type': 'application/json',
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            model: cheapModel,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: `Ý tưởng thô: ${cleanIdea}` },
+            ],
+            temperature: 0.3,
+            max_tokens: 200,
+          }),
+        });
+        if (resp.ok) {
+          const json = (await resp.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+            usage?: { total_tokens?: number };
+          };
+          applyCandidateRefinedPrompt(
+            json.choices?.[0]?.message?.content?.trim(),
+            json.usage?.total_tokens,
+          );
+        }
+      } catch {
+        // Keep deterministic $0 Playbook prompt
+      } finally {
+        clearTimeout(timer);
+      }
     }
   }
 

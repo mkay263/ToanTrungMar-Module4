@@ -84,11 +84,11 @@ export const StudioPromptComposer = React.memo(function StudioPromptComposer({
   const looksLikeImageIntent = Boolean(trimmedChat) && (hasPendingPreview || hasExplicitCommandTag);
 
   return (
-    <div className="shrink-0 border-t border-slate-200/90 bg-white px-3 py-2.5 space-y-2">
-      {/* 1 Ultra-Slim Context & Mode Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+    <div className="shrink-0 border-t border-slate-200/90 bg-white px-4 py-3 space-y-2.5">
+      {/* 1 Clean Airy Context & Playbook Quick-Insert Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
         <div className="flex min-w-0 items-center gap-1.5">
-          <div className="h-[20px] w-[28px] shrink-0 overflow-hidden rounded border border-slate-200 bg-slate-900 flex items-center justify-center">
+          <div className="h-[22px] w-[30px] shrink-0 overflow-hidden rounded-md border border-slate-200 bg-slate-900 flex items-center justify-center">
             {anchorThumbUrl ? (
               <img
                 src={anchorThumbUrl}
@@ -99,7 +99,7 @@ export const StudioPromptComposer = React.memo(function StudioPromptComposer({
               <ImageIcon className="h-3 w-3 text-slate-400" />
             )}
           </div>
-          <span className="truncate font-bold text-slate-800 max-w-[125px]">
+          <span className="truncate font-bold text-slate-800 max-w-[140px]">
             {isEditingVersion ? `Gốc: Ảnh R${currentVersionNumber}` : selectedPhoto?.name || 'Ảnh gốc'}
           </span>
 
@@ -109,13 +109,13 @@ export const StudioPromptComposer = React.memo(function StudioPromptComposer({
               data-testid="toggle-stateless-branching-btn"
               onClick={onToggleStatelessBranching}
               title="Phương án 2: Chỉ gửi đúng Ảnh phiên bản đang chọn + Lệnh mới, không cộng dồn lịch sử chat cũ"
-              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition ${
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
                 statelessBranchingEnabled
                   ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                   : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
               }`}
             >
-              <GitBranch className="h-2.5 w-2.5" />
+              <GitBranch className="h-3 w-3" />
               <span>{statelessBranchingEnabled ? 'Rẽ nhánh sạch' : 'Kèm lịch sử'}</span>
             </button>
           )}
@@ -123,28 +123,28 @@ export const StudioPromptComposer = React.memo(function StudioPromptComposer({
           <button
             type="button"
             onClick={onClickAddProductPhoto}
-            className="inline-flex items-center gap-0.5 rounded-md border border-purple-200 bg-purple-50/60 px-1.5 py-0.5 text-[10px] font-bold text-[#6D28D9] hover:bg-purple-100 transition"
+            className="inline-flex items-center gap-0.5 rounded-lg border border-purple-200 bg-purple-50/70 px-2 py-0.5 text-[10.5px] font-bold text-[#6D28D9] hover:bg-purple-100 transition"
             title="Đính kèm ảnh sản phẩm Công ty"
           >
-            <Plus className="h-2.5 w-2.5" />
+            <Plus className="h-3 w-3" />
             <span>SP</span>
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             data-testid="toggle-prompt-approval-btn"
             onClick={onTogglePromptApprovalMode}
             title="Phương án 1: AI chuẩn hóa câu lệnh ở Bước 1 ($0) để duyệt trước khi gọi API tạo ảnh"
-            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold transition ${
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
               promptApprovalEnabled
                 ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
                 : 'border-slate-200 bg-slate-50 text-slate-500 hover:bg-slate-100'
             }`}
           >
             <ShieldCheck className="h-3 w-3" />
-            <span>{promptApprovalEnabled ? 'Duyệt trước: BẬT' : 'Duyệt trước: TẮT'}</span>
+            <span>{promptApprovalEnabled ? 'Duyệt $0: BẬT' : 'Duyệt $0: TẮT'}</span>
           </button>
 
           <div className="relative">
@@ -264,7 +264,7 @@ export const StudioPromptComposer = React.memo(function StudioPromptComposer({
         </label>
         <textarea
           id="ai-chat-prompt-input"
-          rows={2}
+          rows={3}
           data-testid="ai-chat-prompt-input"
           value={chatPrompt}
           onChange={(e) => onPromptChange(e.target.value)}
@@ -277,33 +277,61 @@ export const StudioPromptComposer = React.memo(function StudioPromptComposer({
           }}
           placeholder={
             hasPendingPreview
-              ? 'Gõ thêm yêu cầu để chỉnh Prompt phía trên ($0), hoặc bấm Duyệt...'
-              : 'Trò chuyện tự nhiên với AI ($0)... Gõ @tao anh / @taoanh / @banner khi muốn tạo ảnh'
+              ? 'Gõ thêm yêu cầu để chỉnh Prompt phía trên ($0), hoặc bấm Duyệt & Gọi API tạo ảnh...'
+              : 'Nhập yêu cầu tự nhiên ($0)... Hoặc gõ @banner / @taoanh kèm ý tưởng để tạo ảnh chuẩn Toàn Trung'
           }
-          className="w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[13px] text-slate-900 placeholder-slate-500 focus:outline-none"
+          className="w-full min-h-[78px] resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-relaxed text-slate-900 placeholder-slate-500 focus:outline-none"
         />
-        <div className="flex items-center justify-between gap-2 px-2.5 pb-2">
-          <button
-            type="button"
-            disabled={submitting || preparingPreview}
-            onClick={() => {
-              const pointsNote =
-                touchPoints.length > 0
-                  ? ` tại ${touchPoints.length} điểm chạm (${touchPoints.map((p) => p.label).join(' → ')}) đã chấm trên ảnh`
-                  : '';
-              const prodNote =
-                activeProductPhotos.length > 0
-                  ? ` kết hợp với ảnh sản phẩm "${activeProductPhotos[0]?.name}"`
-                  : '';
-              onExecuteChatSubmit(
-                `Phân tích bức ảnh hiện tại${pointsNote}${prodNote} và gợi ý phương án phối cảnh / thiết kế đẹp nhất giúp mình`
-              );
-            }}
-            className="rounded-lg px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-45 transition"
-            title="Hỏi AI phân tích kỹ thuật miễn phí ($0)"
-          >
-            Tư vấn ($0)
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5">
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              disabled={submitting || preparingPreview}
+              onClick={() =>
+                onPromptChange(
+                  `@banner: Banner quảng cáo màn hình LED Toàn Trung (${aspectRatio}), bố cục 3 vùng thoáng, tiêu đề ngắn nổi bật: `,
+                )
+              }
+              className="rounded-lg border border-indigo-200/80 bg-indigo-50/60 px-2 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-45 transition"
+              title="Chèn nhanh mẫu Playbook tạo Banner LED chuẩn đẹp"
+            >
+              + Banner LED
+            </button>
+            <button
+              type="button"
+              disabled={submitting || preparingPreview}
+              onClick={() =>
+                onPromptChange(
+                  '@taoanh: Phối cảnh màn hình LED Toàn Trung đúng vị trí trên ảnh công trình, giữ nguyên 100% kiến trúc hiện trạng, chèn đường gióng & thẻ số liệu kích thước gọn ở góc',
+                )
+              }
+              className="rounded-lg border border-blue-200/80 bg-blue-50/60 px-2 py-1 text-[11px] font-bold text-blue-800 hover:bg-blue-100 disabled:opacity-45 transition"
+              title="Chèn nhanh mẫu ảnh công trình kèm số liệu kích thước & Pitch"
+            >
+              + Ảnh có số liệu
+            </button>
+            <button
+              type="button"
+              disabled={submitting || preparingPreview}
+              onClick={() => {
+                const pointsNote =
+                  touchPoints.length > 0
+                    ? ` tại ${touchPoints.length} điểm chạm (${touchPoints.map((p) => p.label).join(' → ')}) đã chấm trên ảnh`
+                    : '';
+                const prodNote =
+                  activeProductPhotos.length > 0
+                    ? ` kết hợp với ảnh sản phẩm "${activeProductPhotos[0]?.name}"`
+                    : '';
+                onExecuteChatSubmit(
+                  `Phân tích bức ảnh hiện tại${pointsNote}${prodNote} và gợi ý phương án phối cảnh / thiết kế đẹp nhất giúp mình`
+                );
+              }}
+              className="rounded-lg px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 disabled:opacity-45 transition"
+              title="Hỏi AI phân tích kỹ thuật miễn phí ($0)"
+            >
+              Tư vấn ($0)
+            </button>
+          </div>
 
           <button
             type="submit"

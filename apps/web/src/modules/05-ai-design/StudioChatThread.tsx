@@ -48,6 +48,7 @@ export interface StudioChatThreadProps {
   onExecuteChatSubmit: (rawText: string, forceImageMode?: boolean) => void;
   onSelectVersion: (ver: DesignAssetVersionItemDto) => void;
   onSaveFinishedVersion: (ver: DesignAssetVersionItemDto) => void;
+  onOpenApiKeyConfig?: () => void;
 }
 
 const POSTER_CMD_RE = EXPLICIT_POSTER_CMD_RE;
@@ -119,6 +120,7 @@ export const StudioChatThread = React.memo(function StudioChatThread({
   onExecuteChatSubmit,
   onSelectVersion,
   onSaveFinishedVersion,
+  onOpenApiKeyConfig,
 }: StudioChatThreadProps) {
   const [historyFilterMode, setHistoryFilterMode] = useState<'active_branch' | 'all'>(
     'active_branch'
@@ -201,16 +203,16 @@ export const StudioChatThread = React.memo(function StudioChatThread({
   return (
     <div
       ref={chatThreadRef}
-      className="flex-1 min-h-0 space-y-3 overflow-y-auto px-3.5 py-3 text-[13px] bg-slate-50/50"
+      className="flex-1 min-h-0 space-y-4 overflow-y-auto px-4 py-4 text-[13.5px] bg-slate-50/40"
     >
       {/* Branch Scope Filter Pill Bar (Phương án 2 visible inside thread) */}
       {versions.length > 0 && (visibleRawMessages.length > 0 || skippedVersionNumbers.length > 0) && (
-        <div className="sticky top-0 z-10 -mx-1 flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/95 px-2.5 py-1.5 text-[11px] shadow-2xs backdrop-blur-sm">
+        <div className="sticky top-0 z-10 -mx-1 flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/95 px-3 py-1.5 text-[11.5px] shadow-2xs backdrop-blur-sm">
           <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 font-bold">
             <button
               type="button"
               onClick={() => setHistoryFilterMode('active_branch')}
-              className={`rounded-md px-2 py-0.5 transition ${
+              className={`rounded-md px-2.5 py-0.5 transition ${
                 historyFilterMode === 'active_branch'
                   ? 'bg-white text-indigo-700 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -221,7 +223,7 @@ export const StudioChatThread = React.memo(function StudioChatThread({
             <button
               type="button"
               onClick={() => setHistoryFilterMode('all')}
-              className={`rounded-md px-2 py-0.5 transition ${
+              className={`rounded-md px-2.5 py-0.5 transition ${
                 historyFilterMode === 'all'
                   ? 'bg-white text-slate-900 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -235,7 +237,7 @@ export const StudioChatThread = React.memo(function StudioChatThread({
             <button
               type="button"
               onClick={() => setHistoryFilterMode('all')}
-              className="truncate text-[10.5px] font-semibold text-emerald-700 hover:underline"
+              className="truncate text-[11px] font-semibold text-emerald-700 hover:underline"
               title="Bấm để xem cả các tin thuộc nhánh đã bỏ qua"
             >
               Đã ẩn {hiddenVersionNumbers.map((n) => `R${n}`).join(', ')}
@@ -246,29 +248,29 @@ export const StudioChatThread = React.memo(function StudioChatThread({
 
       {/* Quick Starters when empty */}
       {isEmptyThread && (
-        <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs">
-          <div className="text-xs font-extrabold text-slate-900">
-            Bắt đầu nhanh · Luồng 2 bước tiết kiệm token
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
+          <div className="text-[13px] font-extrabold text-slate-900">
+            Bắt đầu nhanh · Chuẩn hóa Prompt ($0) trước khi xuất ảnh
           </div>
-          <p className="mt-1 text-[11.5px] text-slate-600 leading-relaxed">
-            Nhập ý tưởng tự nhiên — AI sẽ chuẩn hóa câu lệnh ở Bước 1 ($0) để bạn duyệt trước khi gọi API tạo ảnh:
+          <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+            Chọn nhanh mẫu theo Playbook Toàn Trung (tối ưu chất lượng ảnh &amp; tiết kiệm token tối đa):
           </p>
-          <div className="mt-2.5 grid grid-cols-1 gap-1.5">
+          <div className="mt-3 grid grid-cols-1 gap-2">
             {[
               {
-                title: 'Ghép LED / sản phẩm vào ảnh hiện trường',
-                desc: 'Giữ nguyên kiến trúc phòng, cân đối ánh sáng tự nhiên',
+                title: '🎨 Tạo Banner quảng cáo LED chuẩn thương hiệu',
+                desc: `Bố cục 3 vùng thoáng · Chữ Việt sắc nét · ${aspectRatio} (${bannerWidthPx}×${bannerHeightPx}px)`,
+                prompt: `@banner: Tạo banner quảng cáo màn hình LED Toàn Trung sang trọng tỷ lệ ${aspectRatio}, bố cục 3 vùng thoáng, tiêu đề tiếng Việt ngắn rõ nét, ánh sáng thương hiệu hiện đại`,
+              },
+              {
+                title: '📐 Ảnh công trình lắp đặt LED kèm số liệu kỹ thuật',
+                desc: 'Giữ nguyên 100% kiến trúc hiện trường + đường gióng & thẻ số liệu (m × m, m², P2.5)',
                 prompt:
-                  'Ghép màn hình LED Toàn Trung vào đúng vị trí đã chấm điểm trên ảnh hiện trường, giữ nguyên toàn bộ kiến trúc xung quanh và cân đối ánh sáng chân thực',
+                  '@taoanh: Ghép màn hình LED Toàn Trung vào đúng vị trí trên ảnh hiện trường, giữ nguyên 100% kiến trúc & ánh sáng phòng, chèn đường gióng kích thước và thẻ số liệu kỹ thuật nhỏ gọn ở góc',
               },
               {
-                title: 'Thiết kế Banner quảng cáo nổi bật',
-                desc: `Tỷ lệ ${aspectRatio} · Chuẩn ${bannerWidthPx}×${bannerHeightPx}px`,
-                prompt: `Tạo banner quảng cáo chuyên nghiệp tỷ lệ ${aspectRatio} cho dòng sản phẩm màn hình LED Toàn Trung, bố cục mạnh mẽ hiện đại`,
-              },
-              {
-                title: 'Phân tích ảnh & Tư vấn kỹ thuật ($0)',
-                desc: 'Gợi ý kích thước, góc nhìn & chủng loại module phù hợp',
+                title: '💬 Phân tích ảnh & Tư vấn cấu hình LED ($0)',
+                desc: 'Gợi ý bước điểm ảnh (P), độ sáng nits & bố cục trước khi tốn phí tạo ảnh',
                 prompt:
                   'Phân tích ảnh hiện trường hiện tại và gợi ý phương án lắp đặt màn hình LED tối ưu nhất giúp mình',
               },
@@ -277,12 +279,12 @@ export const StudioChatThread = React.memo(function StudioChatThread({
                 key={card.title}
                 type="button"
                 onClick={() => onPromptChange(card.prompt)}
-                className="group text-left rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-indigo-50/60 hover:border-indigo-300 px-3 py-2 transition"
+                className="group text-left rounded-xl border border-slate-200/90 bg-slate-50/70 hover:bg-indigo-50/60 hover:border-indigo-300 px-3.5 py-2.5 transition"
               >
-                <div className="text-[11.5px] font-bold text-slate-800 group-hover:text-[#0B1D48]">
+                <div className="text-xs font-bold text-slate-800 group-hover:text-[#0B1D48]">
                   {card.title}
                 </div>
-                <div className="text-[10.5px] text-slate-500 mt-0.5">{card.desc}</div>
+                <div className="text-[11.5px] text-slate-500 mt-0.5 leading-snug">{card.desc}</div>
               </button>
             ))}
           </div>
@@ -299,7 +301,7 @@ export const StudioChatThread = React.memo(function StudioChatThread({
           const { tag, cleanText } = stripRawCommandPrefix(msg.text);
           return (
             <div key={msg.id} className="flex justify-end">
-              <div className="max-w-[90%] rounded-2xl rounded-tr-xs border border-indigo-200/80 bg-[#EEF2FF] px-3.5 py-2 text-[12.5px] leading-relaxed text-[#17253F] shadow-2xs">
+              <div className="max-w-[92%] rounded-2xl rounded-tr-xs border border-indigo-200/80 bg-[#EEF2FF] px-4 py-2.5 text-[13.5px] leading-[1.6] text-[#17253F] shadow-2xs">
                 {tag && (
                   <div className="mb-1">
                     <span
@@ -408,6 +410,40 @@ export const StudioChatThread = React.memo(function StudioChatThread({
         // Conversational AI Reply ($0)
         const suggestedCmd = msg.suggestedTaoAnhPrompt?.trim() || '';
         const { cleanText: cleanSuggested, tag: suggestedTag } = stripRawCommandPrefix(suggestedCmd);
+        const isApiKeyErrorMsg =
+          /Không thể gọi API AI|Invalid API key|không giải mã được|SESSION_SECRET/i.test(msg.text);
+
+        if (isApiKeyErrorMsg) {
+          return (
+            <div key={msg.id} className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2.5 shadow-2xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-amber-900">
+                  ⚠️ Cần kiểm tra lại API Key kết nối AI
+                </span>
+                {onOpenApiKeyConfig && (
+                  <button
+                    type="button"
+                    onClick={onOpenApiKeyConfig}
+                    className="shrink-0 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700 transition"
+                  >
+                    Mở cài đặt Key
+                  </button>
+                )}
+              </div>
+              <p className="text-xs leading-relaxed text-amber-900/90">
+                API Key đã lưu chưa khớp Endpoint hoặc cần nhập lại (hỗ trợ cả khóa chính hãng Google/OpenAI lẫn khóa Gateway bên thứ 3).
+              </p>
+              <details className="rounded-lg border border-amber-200/80 bg-white/80 px-2.5 py-1.5 text-[11px] text-slate-600">
+                <summary className="cursor-pointer font-semibold text-amber-900 select-none">
+                  Xem chi tiết kỹ thuật
+                </summary>
+                <div className="mt-1.5 whitespace-pre-wrap break-words font-mono text-[10.5px] text-slate-600">
+                  {msg.text}
+                </div>
+              </details>
+            </div>
+          );
+        }
 
         return (
           <div key={msg.id} className="space-y-1.5">
@@ -415,13 +451,13 @@ export const StudioChatThread = React.memo(function StudioChatThread({
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0BAF7C] text-white">
                 <Cpu className="h-3 w-3" />
               </span>
-              <span className="text-[11px] font-bold text-slate-600">
+              <span className="text-[11.5px] font-bold text-slate-600">
                 {msg.modelUsed || 'Google Gemini 2.5 Flash'} · Tư vấn ($0)
               </span>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-3 text-[12.5px] leading-relaxed text-[#17253F] space-y-2 shadow-2xs">
-              <div className="space-y-1.5 whitespace-pre-line">{msg.text}</div>
+            <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 text-[13.5px] leading-[1.65] text-[#17253F] space-y-2.5 shadow-2xs">
+              <div className="space-y-2 whitespace-pre-line break-words">{msg.text}</div>
 
               {suggestedCmd && (
                 <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-2.5 space-y-2">

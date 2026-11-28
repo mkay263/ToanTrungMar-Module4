@@ -345,12 +345,12 @@ export function AiDesignWorkspace() {
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const workspaceBodyRef = useRef<HTMLDivElement>(null);
 
-  // Dynamic Draggable Resizer for AI Chat vs Design Canvas (like Claude.ai)
-  const [chatPanelWidth, setChatPanelWidth] = useState<number>(380);
+  // Dynamic Draggable Resizer for AI Chat vs Design Canvas (spacious 460px default, 1-click Wide 580px)
+  const [chatPanelWidth, setChatPanelWidth] = useState<number>(460);
   const [isResizingChat, setIsResizingChat] = useState<boolean>(false);
   const isResizingChatRef = useRef(false);
   const startResizeXRef = useRef(0);
-  const startChatWidthRef = useRef(380);
+  const startChatWidthRef = useRef(460);
 
   // Canvas Viewport Enhancements: Collapsible Version History & Fill/Cover Mode
   const [collapseVersionHistory, setCollapseVersionHistory] = useState<boolean>(true);
@@ -363,12 +363,21 @@ export function AiDesignWorkspace() {
     const saved = window.localStorage.getItem('m05.chatPanelWidth');
     if (saved) {
       const parsed = Number(saved);
-      if (parsed >= 320 && parsed <= 850) {
+      if (parsed >= 380 && parsed <= 850) {
         setChatPanelWidth(parsed);
         startChatWidthRef.current = parsed;
       }
     }
   }, []);
+
+  const toggleWideChatPanel = () => {
+    const nextWidth = chatPanelWidth >= 540 ? 460 : 580;
+    setChatPanelWidth(nextWidth);
+    startChatWidthRef.current = nextWidth;
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('m05.chatPanelWidth', String(nextWidth));
+    }
+  };
 
   const handleStartChatResize = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -2875,16 +2884,18 @@ export function AiDesignWorkspace() {
                 isResizingChat ? 'transition-none select-none' : 'duration-75'
               }`}
             >
-              {/* Streamlined Studio Right-Panel Header (More vertical room for thread & Prompt Card) */}
-              <div className="shrink-0 border-b border-slate-100 bg-white px-3 py-2 space-y-1.5">
+              {/* Spacious Studio Right-Panel Header */}
+              <div className="shrink-0 border-b border-slate-100 bg-white px-4 py-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#0B1D48] to-[#7846FF] text-white">
-                      <Sparkles className="h-3 w-3" />
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#0B1D48] to-[#7846FF] text-white shadow-2xs">
+                      <Sparkles className="h-3.5 w-3.5" />
                     </span>
-                    <h2 className="text-xs font-extrabold text-slate-900 truncate">
-                      Trợ lý Thiết kế AI
-                    </h2>
+                    <div className="min-w-0">
+                      <h2 className="text-[13px] font-extrabold text-slate-900 truncate">
+                        Trợ lý Thiết kế AI
+                      </h2>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-1.5 min-w-0">
@@ -2902,7 +2913,7 @@ export function AiDesignWorkspace() {
                           setConsultantModelName(nextId);
                         }
                       }}
-                      className="max-w-[140px] truncate rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-[#0B1D48] focus:outline-none cursor-pointer"
+                      className="max-w-[165px] truncate rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11.5px] font-bold text-[#0B1D48] focus:outline-none cursor-pointer"
                       title="Danh sách các Model đọc trực tiếp từ API Key đã gắn"
                     >
                       {autoDiscoveredModels.map((m) => (
@@ -2917,11 +2928,23 @@ export function AiDesignWorkspace() {
                         setAiModalTab('select_ai');
                         setShowAiConfigModal(true);
                       }}
-                      className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50 transition"
-                      title="Chọn Model hoặc đổi API Key nhanh"
+                      className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11.5px] font-bold text-slate-700 hover:bg-slate-50 transition"
+                      title="Chọn Model hoặc đổi API Key (chính hãng / bên thứ 3)"
                     >
-                      <Settings2 className="h-3 w-3 text-slate-500" />
+                      <Settings2 className="h-3.5 w-3.5 text-slate-500" />
                       <span>Key</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleWideChatPanel}
+                      className="hidden xl:inline-flex shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 hover:text-[#0B1D48] transition"
+                      title={chatPanelWidth >= 540 ? 'Thu về khung chat Vừa (460px)' : 'Mở rộng khung chat Rộng (580px)'}
+                    >
+                      {chatPanelWidth >= 540 ? (
+                        <Minimize2 className="h-3.5 w-3.5" />
+                      ) : (
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      )}
                     </button>
                   </div>
 
@@ -3031,6 +3054,10 @@ export function AiDesignWorkspace() {
                 onSaveFinishedVersion={(ver) => {
                   setSelectedVersionId(ver.id);
                   handleSaveFinished();
+                }}
+                onOpenApiKeyConfig={() => {
+                  setAiModalTab('select_ai');
+                  setShowAiConfigModal(true);
                 }}
               />
 
