@@ -93,6 +93,7 @@ const {
 
 const { normalizeWebsiteDomain, extractValidLandingUrl } = require('../gmail-form-parser.ts');
 const {
+  BulkLeadActionSchema,
   CreateManualLeadSchema,
   CreatePrivateQuoteVersionSchema,
   containsMonetaryAmountText,
@@ -343,4 +344,62 @@ test('M01-13: isL3Effective & getL3PrismaWhere keep pending_confirm spam in L3 w
   });
   assert.equal(Array.isArray(where.AND), true);
   assert.equal(where.AND.length, 2);
+});
+
+test('M01-14: BulkLeadActionSchema enforces 1..50 lead bounds, valid actions, and blocks monetary text', () => {
+  const validReassign = BulkLeadActionSchema.safeParse({
+    action: 'reassign_sales',
+    leadIds: [101, 102, 103],
+    toSalesId: 2,
+    reasonCategory: 'Không đúng thế mạnh',
+  });
+  assert.equal(validReassign.success, true);
+
+  const emptyBatch = BulkLeadActionSchema.safeParse({
+    action: 'reassign_sales',
+    leadIds: [],
+    toSalesId: 2,
+    reasonCategory: 'Bận',
+  });
+  assert.equal(emptyBatch.success, false);
+
+  const oversizedBatch = BulkLeadActionSchema.safeParse({
+    action: 'transition_pipeline',
+    leadIds: Array.from({ length: 51 }, (_, idx) => idx + 1),
+    toStatus: 'quoting',
+  });
+  assert.equal(oversizedBatch.success, false);
+
+  const monetaryNote = BulkLeadActionSchema.safeParse({
+    action: 'transition_pipeline',
+    leadIds: [10],
+    toStatus: 'quoting',
+    noteContent: 'Khách đồng ý giá 250 triệu VNĐ',
+  });
+  assert.equal(monetaryNote.success, false);
+
+  const validTransition = BulkLeadActionSchema.safeParse({
+    action: 'transition_pipeline',
+    leadIds: [10, 11],
+    toStatus: 'lost',
+    reason: 'Giá chưa tốt',
+    noteContent: 'Cập nhật tiến độ sau khảo sát hiện trường P2.5',
+  });
+  assert.equal(validTransition.success, true);
+});
+
+test('M01-15: POST /api/v1/leads/bulk enforces RBAC, CSRF, rate limiting, and web re-export parity', () => {
+  const apiRouteSrc = fs.readFileSync(
+    path.join(V2_ROOT, 'apps/api/src/app/api/v1/leads/bulk/route.ts'),
+    'utf8',
+  );
+  const webRouteSrc = fs.readFileSync(
+    path.join(V2_ROOT, 'apps/web/src/app/api/v1/leads/bulk/route.ts'),
+    'utf8',
+  );
+  assert.ok(apiRouteSrc.includes("requirePermissionSession(req, requiredPermission)"));
+  assert.ok(apiRouteSrc.includes("'LEAD_REASSIGN'"));
+  assert.ok(apiRouteSrc.includes("'LEAD_UPDATE_PIPELINE'"));
+  assert.ok(apiRouteSrc.includes("enforceMutationRateLimit(req, 'leads_bulk_post'"));
+  assert.ok(webRouteSrc.includes("export { POST } from '@api/app/api/v1/leads/bulk/route'"));
 });

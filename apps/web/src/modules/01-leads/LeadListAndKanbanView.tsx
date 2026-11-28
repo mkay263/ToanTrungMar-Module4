@@ -46,6 +46,10 @@ export interface LeadListAndKanbanViewProps {
   onOpenLeadDetail: (leadId: number) => void;
   onSelectLeadDirect: (leadId: number) => void;
   onOpenInvestigative: (lead: LeadItemDto) => void;
+  selectionEnabled?: boolean;
+  selectedLeadIds?: number[];
+  onToggleLeadSelect?: (leadId: number) => void;
+  onToggleSelectAllVisible?: (leadIds: number[]) => void;
 }
 
 export function LeadListAndKanbanView({
@@ -64,7 +68,21 @@ export function LeadListAndKanbanView({
   onOpenLeadDetail,
   onSelectLeadDirect,
   onOpenInvestigative,
+  selectionEnabled = false,
+  selectedLeadIds = [],
+  onToggleLeadSelect,
+  onToggleSelectAllVisible,
 }: LeadListAndKanbanViewProps) {
+  const selectedIdSet = React.useMemo(() => new Set(selectedLeadIds), [selectedLeadIds]);
+  const visibleIds = React.useMemo(() => paginatedLeads.map((l) => l.id), [paginatedLeads]);
+  const allVisibleSelected =
+    selectionEnabled &&
+    visibleIds.length > 0 &&
+    visibleIds.every((id) => selectedIdSet.has(id));
+  const someVisibleSelected =
+    selectionEnabled &&
+    !allVisibleSelected &&
+    visibleIds.some((id) => selectedIdSet.has(id));
   if (mode === 'table') {
     return (
       <>
@@ -200,6 +218,20 @@ export function LeadListAndKanbanView({
             <table className="w-full min-w-[980px] xl:min-w-0 xl:table-fixed text-left border-collapse text-sm">
               <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 text-xs font-semibold sticky top-0 z-10">
                 <tr>
+                  {selectionEnabled && (
+                    <th scope="col" className="py-2.5 pl-3 pr-1 w-[40px]">
+                      <input
+                        type="checkbox"
+                        aria-label="Chọn tất cả hồ sơ trên trang này"
+                        checked={allVisibleSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = someVisibleSelected;
+                        }}
+                        onChange={() => onToggleSelectAllVisible?.(visibleIds)}
+                        className="w-4 h-4 rounded border-slate-300 text-[#1E3A8A] focus:ring-[#1E3A8A] cursor-pointer"
+                      />
+                    </th>
+                  )}
                   <th scope="col" className="py-2.5 px-3 w-[25%]">Khách hàng / dự án</th>
                   <th scope="col" className="py-2.5 px-2.5 w-[15%]">Liên hệ &amp; nguồn</th>
                   <th scope="col" className="py-2.5 px-2.5 w-[15%]">Sản phẩm</th>
@@ -212,7 +244,10 @@ export function LeadListAndKanbanView({
               <tbody className="divide-y divide-slate-100">
                 {paginatedLeads.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-12 px-4 text-center text-slate-500 text-sm">
+                    <td
+                      colSpan={selectionEnabled ? 8 : 7}
+                      className="py-12 px-4 text-center text-slate-500 text-sm"
+                    >
                       Không có hồ sơ Lead nào khớp bộ lọc đang chọn.
                     </td>
                   </tr>
@@ -310,12 +345,30 @@ export function LeadListAndKanbanView({
                                   : mktChannel || formatContactChannelClean(lead.contactChannel);
                     const receivedDateObj = new Date(lead.createdAt || lead.contactedAt);
 
+                    const isRowSelected = selectionEnabled && selectedIdSet.has(lead.id);
+
                     return (
                       <tr
                         key={lead.id}
                         onClick={() => onOpenLeadDetail(lead.id)}
-                        className={`group cursor-pointer transition-colors min-h-[68px] hover:bg-blue-50/45 ${STATUS_ROW_ACCENTS[lead.pipelineStatus]}`}
+                        className={`group cursor-pointer transition-colors min-h-[68px] ${
+                          isRowSelected ? 'bg-blue-50/70' : 'hover:bg-blue-50/45'
+                        } ${STATUS_ROW_ACCENTS[lead.pipelineStatus]}`}
                       >
+                        {selectionEnabled && (
+                          <td
+                            className="py-3 pl-3 pr-1 align-middle"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input
+                              type="checkbox"
+                              aria-label={`Chọn hồ sơ ${lead.leadCode}`}
+                              checked={isRowSelected}
+                              onChange={() => onToggleLeadSelect?.(lead.id)}
+                              className="w-4 h-4 rounded border-slate-300 text-[#1E3A8A] focus:ring-[#1E3A8A] cursor-pointer"
+                            />
+                          </td>
+                        )}
                         {/* Cột 1: Khách hàng / dự án + dấu hiệu Nghi trùng / Quay lại ngay tại tên khách & mã gọn */}
                         <th scope="row" className={`sticky start-0 z-[1] bg-white group-hover:bg-blue-50/45 py-3 px-3 align-middle font-normal ${STATUS_ROW_ACCENTS[lead.pipelineStatus]}`}>
                           <div className="flex items-center gap-1.5 min-w-0">

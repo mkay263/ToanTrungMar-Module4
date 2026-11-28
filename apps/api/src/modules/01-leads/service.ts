@@ -6,6 +6,7 @@ import {
   transitionLeadWithVersion,
 } from '@toantrung/database';
 import { bumpDomainRevisions, getOrComputeScopedCache } from '../../core/cache/server-data-cache';
+import { recordAuditLog } from '../../core/audit';
 import {
   containsMonetaryAmountText,
   hasBaPermission,
@@ -14,6 +15,9 @@ import {
   normalizeMarketingChannelDisplay,
   sanitizeProjectOrSubjectText,
   sanitizeWebsiteSourceDisplay,
+  type BulkLeadActionResultDto,
+  type BulkReassignLeadsDto,
+  type BulkTransitionPipelineDto,
   type ContactChannel,
   type CreateManualLeadDto,
   type CreatePrivateQuoteVersionDto,
@@ -1588,6 +1592,158 @@ export async function createPrivateQuoteVersion(
   });
   bumpDomainRevisions(['leads', 'reports', 'tracking', 'ads'], 'lead_quote_version_created');
   return updated;
+}
+
+export async function bulkReassignLeads(
+  actor: SessionUserDto,
+  input: BulkReassignLeadsDto,
+): Promise<BulkLeadActionResultDto> {
+  const uniqueIds = Array.from(new Set(input.leadIds));
+  const rows = await prisma.lead.findMany({
+    where: { id: { in: uniqueIds } },
+    select: { id: true, leadCode: true, version: true, assignedSalesId: true },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+
+  const succeededIds: number[] = [];
+  const skipped: BulkLeadActionResultDto['skipped'] = [];
+
+  for (const leadId of uniqueIds) {
+    const row = byId.get(leadId);
+    if (!row) {
+      skipped.push({ leadId, leadCode: null, reason: 'Không tìm thấy hồ sơ Lead.' });
+      continue;
+    }
+    if (row.assignedSalesId === input.toSalesId) {
+      skipped.push({
+        leadId,
+        leadCode: row.leadCode,
+        reason: 'Lead đã thuộc Nhân viên Kinh doanh này.',
+      });
+      continue;
+    }
+    try {
+      await reassignLeadSales(actor, row.id, {
+        expectedVersion: row.version,
+        toSalesId: input.toSalesId,
+        reasonCategory: input.reasonCategory,
+        reasonDetail: input.reasonDetail ?? undefined,
+      });
+      succeededIds.push(row.id);
+    } catch (err) {
+      skipped.push({
+        leadId: row.id,
+        leadCode: row.leadCode,
+        reason: err instanceof Error ? err.message : 'Không đủ điều kiện chuyển giao.',
+      });
+    }
+  }
+
+  if (succeededIds.length > 0) {
+    await recordAuditLog({
+      actorUserId: actor.id,
+      action: 'LEAD_BULK_REASSIGN_SALES',
+      targetType: 'lead',
+      targetId: succeededIds.join(','),
+      details: {
+        totalRequested: uniqueIds.length,
+        succeededCount: succeededIds.length,
+        skippedCount: skipped.length,
+        toSalesId: input.toSalesId,
+        reasonCategory: input.reasonCategory,
+      },
+    });
+    bumpDomainRevisions(
+      ['leads', 'reports', 'tracking', 'ads', 'notifications'],
+      'lead_bulk_reassign_sales',
+    );
+  }
+
+  return {
+    action: 'reassign_sales',
+    totalRequested: uniqueIds.length,
+    succeededIds,
+    skipped,
+  };
+}
+
+export async function bulkTransitionLeadsPipeline(
+  actor: SessionUserDto,
+  input: BulkTransitionPipelineDto,
+): Promise<BulkLeadActionResultDto> {
+  if (containsMonetaryAmountText(input.noteContent)) {
+    throw new Error(MONETARY_NOTE_FORBIDDEN_MSG);
+  }
+  if (input.toStatus === 'lost' && (!input.reason || !input.reason.trim())) {
+    throw new Error(
+      'Bắt buộc chọn hoặc nhập lý do khi chuyển trạng thái hàng loạt sang "Thất bại" (UC02 5.1).',
+    );
+  }
+
+  const uniqueIds = Array.from(new Set(input.leadIds));
+  const rows = await prisma.lead.findMany({
+    where: { id: { in: uniqueIds } },
+    select: { id: true, leadCode: true, version: true, pipelineStatus: true },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+
+  const succeededIds: number[] = [];
+  const skipped: BulkLeadActionResultDto['skipped'] = [];
+
+  for (const leadId of uniqueIds) {
+    const row = byId.get(leadId);
+    if (!row) {
+      skipped.push({ leadId, leadCode: null, reason: 'Không tìm thấy hồ sơ Lead.' });
+      continue;
+    }
+    if (row.pipelineStatus === input.toStatus) {
+      skipped.push({
+        leadId,
+        leadCode: row.leadCode,
+        reason: 'Lead đã ở trạng thái Pipeline này.',
+      });
+      continue;
+    }
+    try {
+      await transitionLeadPipeline(actor, row.id, {
+        expectedVersion: row.version,
+        toStatus: input.toStatus,
+        reason: input.reason ?? undefined,
+        noteContent: input.noteContent ?? undefined,
+      });
+      succeededIds.push(row.id);
+    } catch (err) {
+      skipped.push({
+        leadId: row.id,
+        leadCode: row.leadCode,
+        reason: err instanceof Error ? err.message : 'Không đủ điều kiện chuyển trạng thái.',
+      });
+    }
+  }
+
+  if (succeededIds.length > 0) {
+    await recordAuditLog({
+      actorUserId: actor.id,
+      action: 'LEAD_BULK_TRANSITION_PIPELINE',
+      targetType: 'lead',
+      targetId: succeededIds.join(','),
+      details: {
+        totalRequested: uniqueIds.length,
+        succeededCount: succeededIds.length,
+        skippedCount: skipped.length,
+        toStatus: input.toStatus,
+        reason: input.reason || null,
+      },
+    });
+    bumpDomainRevisions(['leads', 'reports', 'tracking', 'ads'], 'lead_bulk_transition_pipeline');
+  }
+
+  return {
+    action: 'transition_pipeline',
+    totalRequested: uniqueIds.length,
+    succeededIds,
+    skipped,
+  };
 }
 
 

@@ -489,4 +489,55 @@ export const UpdateProductCatalogItemSchema = z.object({
 
 export type UpdateProductCatalogItemDto = z.infer<typeof UpdateProductCatalogItemSchema>;
 
+export const BulkReassignLeadsSchema = z.object({
+  action: z.literal('reassign_sales'),
+  leadIds: z
+    .array(z.number().int().positive())
+    .min(1, 'Vui lòng chọn ít nhất 1 hồ sơ Lead.')
+    .max(50, 'Mỗi lần thao tác hàng loạt tối đa 50 hồ sơ Lead.'),
+  toSalesId: z.number().int().positive('Vui lòng chọn Nhân viên kinh doanh nhận bàn giao.'),
+  reasonCategory: z.enum(REASSIGN_REASONS),
+  reasonDetail: z.string().trim().max(500).optional().nullable(),
+});
+
+export const BulkTransitionPipelineSchema = z.object({
+  action: z.literal('transition_pipeline'),
+  leadIds: z
+    .array(z.number().int().positive())
+    .min(1, 'Vui lòng chọn ít nhất 1 hồ sơ Lead.')
+    .max(50, 'Mỗi lần thao tác hàng loạt tối đa 50 hồ sơ Lead.'),
+  toStatus: z.enum(PIPELINE_STATUSES),
+  reason: z.string().trim().max(500).optional().nullable(),
+  noteContent: z
+    .string()
+    .trim()
+    .max(1000)
+    .optional()
+    .nullable()
+    .refine((v) => !containsMonetaryAmountText(v), {
+      message:
+        'Không nhập số tiền, đơn giá hay giá trị báo giá vào hệ thống. Chỉ ghi thông tin kỹ thuật và tiến độ.',
+    }),
+});
+
+export const BulkLeadActionSchema = z.discriminatedUnion('action', [
+  BulkReassignLeadsSchema,
+  BulkTransitionPipelineSchema,
+]);
+
+export type BulkReassignLeadsDto = z.infer<typeof BulkReassignLeadsSchema>;
+export type BulkTransitionPipelineDto = z.infer<typeof BulkTransitionPipelineSchema>;
+export type BulkLeadActionDto = z.infer<typeof BulkLeadActionSchema>;
+
+export interface BulkLeadActionResultDto {
+  action: 'reassign_sales' | 'transition_pipeline';
+  totalRequested: number;
+  succeededIds: number[];
+  skipped: Array<{
+    leadId: number;
+    leadCode: string | null;
+    reason: string;
+  }>;
+}
+
 export * from './vietnam-address';
