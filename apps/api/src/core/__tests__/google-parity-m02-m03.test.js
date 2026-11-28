@@ -214,11 +214,13 @@ test('M02 Ads Breakdowns phân biệt rõ READY / SYNCING / NO_ACTIVITY và tác
   const warmDate = getVietnamDateKey(new Date(now.getTime() - 24 * 60 * 60 * 1000));
   const cacheSettingKey = 'google_ads_live_snapshot_cache_v1';
   const adsCfgKey = 'google_ads_api_config_v1';
+  const oauthConnKey = 'google_oauth_connection';
 
   // Kiểm tra xem DB đã có live cache thật hay đang chạy CI/demo DB sạch -> tự tạo fixture tạm và hoàn nguyên trong finally
-  const [existingCacheRow, existingAdsCfgRow] = await Promise.all([
+  const [existingCacheRow, existingAdsCfgRow, existingOAuthConnRow] = await Promise.all([
     prisma.systemSetting.findUnique({ where: { key: cacheSettingKey } }),
     prisma.systemSetting.findUnique({ where: { key: adsCfgKey } }),
+    prisma.systemSetting.findUnique({ where: { key: oauthConnKey } }),
   ]);
 
   let seededFixture = false;
@@ -335,6 +337,28 @@ test('M02 Ads Breakdowns phân biệt rõ READY / SYNCING / NO_ACTIVITY và tác
       create: { key: adsCfgKey, value: JSON.stringify({ developerToken: null, customerId, loginCustomerId: null }) },
     });
     await prisma.systemSetting.upsert({
+      where: { key: oauthConnKey },
+      update: {
+        value: JSON.stringify({
+          connected: true,
+          isSandboxDemo: false,
+          connectionStatus: 'CONNECTED',
+          scopes: ['https://www.googleapis.com/auth/adwords'],
+          connectedEmail: 'ci-fixture@toantrung.vn',
+        }),
+      },
+      create: {
+        key: oauthConnKey,
+        value: JSON.stringify({
+          connected: true,
+          isSandboxDemo: false,
+          connectionStatus: 'CONNECTED',
+          scopes: ['https://www.googleapis.com/auth/adwords'],
+          connectedEmail: 'ci-fixture@toantrung.vn',
+        }),
+      },
+    });
+    await prisma.systemSetting.upsert({
       where: { key: cacheSettingKey },
       update: { value: JSON.stringify({ [`${customerId}:${testWarmDate}:${testWarmDate}`]: fakeSnap }) },
       create: { key: cacheSettingKey, value: JSON.stringify({ [`${customerId}:${testWarmDate}:${testWarmDate}`]: fakeSnap }) },
@@ -405,6 +429,15 @@ test('M02 Ads Breakdowns phân biệt rõ READY / SYNCING / NO_ACTIVITY và tác
         });
       } else {
         await prisma.systemSetting.deleteMany({ where: { key: adsCfgKey } });
+      }
+      if (existingOAuthConnRow) {
+        await prisma.systemSetting.upsert({
+          where: { key: oauthConnKey },
+          update: { value: existingOAuthConnRow.value },
+          create: { key: oauthConnKey, value: existingOAuthConnRow.value },
+        });
+      } else {
+        await prisma.systemSetting.deleteMany({ where: { key: oauthConnKey } });
       }
       delete globalThis.__toantrungGadsLiveCache;
     }
