@@ -613,6 +613,16 @@ export function SeoAiReportPanel({
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
               <span>Tải Excel</span>
             </a>
+            <a
+              href={`/api/v1/ads/seo-reports/${encodeURIComponent(activeReport.id)}/export?format=pdf`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-8 px-2.5 rounded-lg border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-800 font-semibold inline-flex items-center gap-1 transition"
+              title="Mở bản in A4 chuẩn để lưu PDF gửi lãnh đạo"
+            >
+              <Printer className="w-3.5 h-3.5 text-rose-600" />
+              <span>Xuất PDF</span>
+            </a>
           </div>
         )}
       </div>

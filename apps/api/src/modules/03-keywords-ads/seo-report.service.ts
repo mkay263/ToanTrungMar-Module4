@@ -1289,3 +1289,260 @@ export function exportSeoReportDocxBuffer(report: SeoAiReportRecord): Buffer {
 
   return zip.toBuffer();
 }
+
+function escapeHtmlReport(value: string): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderReportMarkdownToSafeHtml(rawText: string): string {
+  const lines = String(rawText || '').split(/\r?\n/);
+  const blocks: string[] = [];
+  let inList = false;
+
+  const closeList = () => {
+    if (inList) {
+      blocks.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      closeList();
+      continue;
+    }
+    if (trimmed.startsWith('### ')) {
+      closeList();
+      blocks.push(`<h3>${escapeHtmlReport(trimmed.slice(4))}</h3>`);
+    } else if (trimmed.startsWith('## ')) {
+      closeList();
+      blocks.push(`<h2>${escapeHtmlReport(trimmed.slice(3))}</h2>`);
+    } else if (trimmed.startsWith('# ')) {
+      closeList();
+      blocks.push(`<h2>${escapeHtmlReport(trimmed.slice(2))}</h2>`);
+    } else if (/^[-*•]\s+/.test(trimmed)) {
+      if (!inList) {
+        blocks.push('<ul>');
+        inList = true;
+      }
+      blocks.push(`<li>${escapeHtmlReport(trimmed.replace(/^[-*•]\s+/, ''))}</li>`);
+    } else {
+      closeList();
+      blocks.push(`<p>${escapeHtmlReport(trimmed)}</p>`);
+    }
+  }
+  closeList();
+  return blocks.join('\n');
+}
+
+export function exportSeoReportPrintableHtml(report: SeoAiReportRecord): string {
+  const s = report.snapshot;
+  const modeLabel =
+    report.generationMode === 'LIVE_AI'
+      ? `AI Thật (${report.modelUsed})`
+      : `Đối chứng Snapshot (${report.fallbackReason || 'Tự động'})`;
+
+  const deltaClass = (label: string) =>
+    label.startsWith('+') ? 'delta-up' : label.startsWith('-') ? 'delta-down' : 'delta-flat';
+
+  const kpiRows = [
+    {
+      name: 'Lượt nhấp (Clicks)',
+      cur: s.current.totalClicks.toLocaleString('vi-VN'),
+      prev: s.previous.totalClicks.toLocaleString('vi-VN'),
+      delta: s.comparison.clicksDeltaLabel,
+    },
+    {
+      name: 'Lượt hiển thị (Impressions)',
+      cur: s.current.totalImpressions.toLocaleString('vi-VN'),
+      prev: s.previous.totalImpressions.toLocaleString('vi-VN'),
+      delta: s.comparison.impressionsDeltaLabel,
+    },
+    {
+      name: 'CTR tổng hợp (%)',
+      cur: `${s.current.overallCtrPct}%`,
+      prev: `${s.previous.overallCtrPct}%`,
+      delta: `${s.comparison.ctrDeltaPctPoints >= 0 ? '+' : ''}${s.comparison.ctrDeltaPctPoints} điểm %`,
+    },
+    {
+      name: 'Vị trí TB có trọng số',
+      cur: s.current.weightedAvgPosition != null ? String(s.current.weightedAvgPosition) : '—',
+      prev: s.previous.weightedAvgPosition != null ? String(s.previous.weightedAvgPosition) : '—',
+      delta: 'Theo Impressions',
+    },
+    {
+      name: 'Lead ghi nhận từ Website',
+      cur: s.leadsFromWebsiteCount.toLocaleString('vi-VN'),
+      prev: '—',
+      delta: 'Trong kỳ hiện tại',
+    },
+  ];
+
+  const kwRowsHtml =
+    s.topKeywords.length > 0
+      ? `<h2>Top Từ khóa SEO nổi bật (So sánh 2 kỳ)</h2>
+<table>
+  <thead>
+    <tr>
+      <th>Từ khóa</th>
+      <th class="num">Clicks</th>
+      <th class="num">Kỳ trước</th>
+      <th class="num">Impressions</th>
+      <th class="num">CTR</th>
+      <th class="num">Vị trí TB</th>
+    </tr>
+  </thead>
+  <tbody>
+    ${s.topKeywords
+      .slice(0, 20)
+      .map(
+        (k) => `<tr>
+      <td>${escapeHtmlReport(k.keyword)}</td>
+      <td class="num"><strong>${k.clicks.toLocaleString('vi-VN')}</strong></td>
+      <td class="num">${k.prevClicks.toLocaleString('vi-VN')}</td>
+      <td class="num">${k.impressions.toLocaleString('vi-VN')}</td>
+      <td class="num">${escapeHtmlReport(String(k.ctrPct))}%</td>
+      <td class="num">${k.avgPosition != null ? escapeHtmlReport(String(k.avgPosition)) : '—'}</td>
+    </tr>`,
+      )
+      .join('')}
+  </tbody>
+</table>`
+      : '';
+
+  const pageRowsHtml =
+    s.topPages.length > 0
+      ? `<h2>Top Trang đích SEO</h2>
+<table>
+  <thead>
+    <tr>
+      <th>URL Trang đích</th>
+      <th class="num">Clicks</th>
+      <th class="num">Impressions</th>
+      <th class="num">CTR</th>
+      <th class="num">Vị trí TB</th>
+    </tr>
+  </thead>
+  <tbody>
+    ${s.topPages
+      .slice(0, 15)
+      .map(
+        (p) => `<tr>
+      <td class="url">${escapeHtmlReport(p.pageUrl)}</td>
+      <td class="num"><strong>${p.clicks.toLocaleString('vi-VN')}</strong></td>
+      <td class="num">${p.impressions.toLocaleString('vi-VN')}</td>
+      <td class="num">${escapeHtmlReport(String(p.ctrPct))}%</td>
+      <td class="num">${p.avgPosition != null ? escapeHtmlReport(String(p.avgPosition)) : '—'}</td>
+    </tr>`,
+      )
+      .join('')}
+  </tbody>
+</table>`
+      : '';
+
+  return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Báo cáo SEO — ${escapeHtmlReport(report.website)} (${escapeHtmlReport(s.current.startDate)} → ${escapeHtmlReport(s.current.endDate)})</title>
+  <style>
+    @page { size: A4; margin: 14mm; }
+    * { box-sizing: border-box; }
+    body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; color: #0F172A; background: #F8FAFC; margin: 0; padding: 20px; line-height: 1.55; font-size: 13px; }
+    .toolbar { max-width: 820px; margin: 0 auto 14px; display: flex; justify-content: space-between; align-items: center; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 10px; padding: 10px 14px; }
+    .toolbar-title { font-weight: 700; color: #1E3A8A; font-size: 13px; }
+    .btn-print { background: #1E3A8A; color: #FFFFFF; border: 0; border-radius: 8px; padding: 8px 16px; font-weight: 700; font-size: 13px; cursor: pointer; }
+    .btn-print:hover { background: #172D6E; }
+    .sheet { max-width: 820px; margin: 0 auto; background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 28px 32px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05); }
+    .header { border-bottom: 2px solid #1E3A8A; padding-bottom: 14px; margin-bottom: 18px; }
+    .brand { font-size: 11px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #1E3A8A; }
+    h1 { margin: 4px 0 6px; font-size: 20px; color: #0F172A; }
+    .meta { font-size: 12px; color: #475569; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+    h2 { font-size: 14px; color: #1E3A8A; margin: 20px 0 8px; border-left: 3px solid #1E3A8A; padding-left: 8px; }
+    h3 { font-size: 13px; color: #1E293B; margin: 14px 0 6px; }
+    table { width: 100%; border-collapse: collapse; margin: 8px 0 14px; font-size: 12px; }
+    th, td { border: 1px solid #CBD5E1; padding: 6px 8px; text-align: left; vertical-align: top; }
+    th { background: #EFF6FF; color: #1E3A8A; font-weight: 700; }
+    td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td.url { word-break: break-all; font-size: 11px; color: #334155; }
+    .delta-up { color: #047857; font-weight: 700; }
+    .delta-down { color: #BE123C; font-weight: 700; }
+    .delta-flat { color: #475569; font-weight: 600; }
+    .narrative p { margin: 6px 0; }
+    .narrative ul { margin: 6px 0 10px 20px; padding: 0; }
+    .narrative li { margin: 3px 0; }
+    .footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid #E2E8F0; font-size: 11px; color: #64748B; display: flex; justify-content: space-between; }
+    @media print {
+      body { background: #FFFFFF; padding: 0; }
+      .toolbar { display: none !important; }
+      .sheet { border: 0; box-shadow: none; padding: 0; max-width: none; }
+      table { page-break-inside: auto; }
+      tr { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span class="toolbar-title">Bản in chuẩn A4 — Chọn "Save as PDF / Lưu dưới dạng PDF" để tải file PDF</span>
+    <button type="button" class="btn-print" onclick="window.print()">In / Lưu PDF</button>
+  </div>
+  <main class="sheet">
+    <header class="header">
+      <div class="brand">TOÀN TRUNG CRM · BÁO CÁO PHÂN TÍCH HIỆU SUẤT SEO</div>
+      <h1>Website: ${escapeHtmlReport(report.website)}</h1>
+      <div class="meta">
+        <span><strong>Kỳ hiện tại:</strong> ${escapeHtmlReport(s.current.startDate)} → ${escapeHtmlReport(s.current.endDate)} (${s.current.daysWithData}/${s.periodDays} ngày)</span>
+        <span><strong>Kỳ so sánh:</strong> ${escapeHtmlReport(s.previous.startDate)} → ${escapeHtmlReport(s.previous.endDate)}</span>
+        <span><strong>Nguồn:</strong> ${escapeHtmlReport(s.sourcePlatform)}</span>
+        <span><strong>Chế độ:</strong> ${escapeHtmlReport(modeLabel)}</span>
+        <span><strong>Người lập:</strong> ${escapeHtmlReport(report.createdByName)}</span>
+      </div>
+    </header>
+
+    <h2>Bảng đối chứng KPI So sánh 2 kỳ</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Chỉ số KPI</th>
+          <th class="num">Kỳ hiện tại</th>
+          <th class="num">Kỳ trước</th>
+          <th class="num">Biến động</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${kpiRows
+          .map(
+            (r) => `<tr>
+          <td>${escapeHtmlReport(r.name)}</td>
+          <td class="num"><strong>${escapeHtmlReport(r.cur)}</strong></td>
+          <td class="num">${escapeHtmlReport(r.prev)}</td>
+          <td class="num ${deltaClass(r.delta)}">${escapeHtmlReport(r.delta)}</td>
+        </tr>`,
+          )
+          .join('')}
+      </tbody>
+    </table>
+
+    ${kwRowsHtml}
+    ${pageRowsHtml}
+
+    <h2>Nội dung Phân tích &amp; Đề xuất Triển khai</h2>
+    <section class="narrative">
+      ${renderReportMarkdownToSafeHtml(report.editedContent)}
+    </section>
+
+    <footer class="footer">
+      <span>Mã báo cáo: ${escapeHtmlReport(report.id)}</span>
+      <span>Snapshot: ${escapeHtmlReport(s.generatedAt)}</span>
+    </footer>
+  </main>
+</body>
+</html>`;
+}
