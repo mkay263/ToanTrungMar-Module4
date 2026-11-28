@@ -4,10 +4,8 @@ import React from 'react';
 import {
   AlertTriangle,
   Bell,
-  Calculator,
   Calendar,
   Clock,
-  Columns2,
   Download,
   FolderUp,
   Kanban,
@@ -22,7 +20,6 @@ import {
   PIPELINE_STATUS_LABELS,
   UI_VOCABULARY,
   hasBaPermission,
-  type LeadItemDto,
   type PriceCheckAlertDto,
   type ProductCatalogDto,
   type SalesAssigneeOptionDto,
@@ -33,7 +30,7 @@ import {
   type StandardDatePreset,
 } from '@/components/common/StandardDateRangeDropdown';
 
-export type LeadViewMode = 'table' | 'kanban' | 'split' | 'reminders';
+export type LeadViewMode = 'table' | 'kanban' | 'reminders';
 export type LeadSpecialAlertFilter =
   | 'none'
   | 'all_alerts'
@@ -82,7 +79,6 @@ export interface LeadSummaryAndRemindersBarProps {
   isReceivingLeads: boolean;
   onToggleReceivingStatus: () => void | Promise<void>;
   exportHref: string;
-  selectedLead: LeadItemDto | null;
   products: ProductCatalogDto[];
   salesOptions: SalesAssigneeOptionDto[];
   priceCheckAlerts: PriceCheckAlertDto[];
@@ -126,7 +122,6 @@ export interface LeadSummaryAndRemindersBarProps {
   setCurrentPage: React.Dispatch<React.SetStateAction<number>>;
   hasAnyActiveFilter: boolean;
   onResetAllFilters: () => void;
-  onOpenLedSpec: (targetLead: LeadItemDto | null) => void;
   onOpenImportModal: () => void;
   onOpenCreateModal: () => void;
   onOpenProductCatalogModal: () => void;
@@ -139,7 +134,6 @@ export function LeadSummaryAndRemindersBar({
   isReceivingLeads,
   onToggleReceivingStatus,
   exportHref,
-  selectedLead,
   products,
   salesOptions,
   priceCheckAlerts,
@@ -183,7 +177,6 @@ export function LeadSummaryAndRemindersBar({
   setCurrentPage,
   hasAnyActiveFilter,
   onResetAllFilters,
-  onOpenLedSpec,
   onOpenImportModal,
   onOpenCreateModal,
   onOpenProductCatalogModal,
@@ -468,33 +461,7 @@ export function LeadSummaryAndRemindersBar({
               <Kanban aria-hidden="true" className="w-3.5 h-3.5" />
               <span>Kanban</span>
             </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === 'split'}
-              onClick={() => {
-                setViewMode('split');
-                setReminderFilter('none');
-              }}
-              title="Chế độ Duyệt Liên Hoàn 2 Cột (Lướt nhanh bằng phím ↑/↓)"
-              className={`min-h-7 px-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition ${
-                viewMode === 'split'
-                  ? 'bg-white text-[#0F275C] shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Columns2 aria-hidden="true" className="w-3.5 h-3.5" />
-              <span>Duyệt 2 cột</span>
-            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => onOpenLedSpec(selectedLead)}
-            title="Lập Phiếu Đề Xuất Cấu Hình Kỹ Thuật Màn Hình LED B2B (Xuất Word/PDF)"
-            className="min-h-8 px-2.5 rounded-[10px] border border-blue-200 bg-blue-50/75 hover:bg-blue-100 text-[#0F275C] text-xs font-semibold inline-flex items-center gap-1 transition whitespace-nowrap"
-          >
-            <Calculator aria-hidden="true" className="w-3.5 h-3.5" />
-            <span>Phiếu Kỹ thuật LED</span>
-          </button>
         </div>
 
         {/* Cụm Giữa: Xuất/Nhập Excel + Tạo Lead */}

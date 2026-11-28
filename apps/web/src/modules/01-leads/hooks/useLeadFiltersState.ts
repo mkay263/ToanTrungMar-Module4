@@ -14,14 +14,13 @@ export function useLeadFiltersState(params: {
   userEmail?: string | null;
   leadsCount: number;
   onQuickActionCreateLead?: () => void;
-  onQuickActionLedSpec?: () => void;
 }) {
-  const { userEmail, leadsCount, onQuickActionCreateLead, onQuickActionLedSpec } = params;
+  const { userEmail, leadsCount, onQuickActionCreateLead } = params;
 
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(20);
   const [missingProductOnly, setMissingProductOnly] = useState<boolean>(false);
-  const [viewMode, setViewMode] = useState<'table' | 'kanban' | 'split' | 'reminders'>('table');
+  const [viewMode, setViewMode] = useState<'table' | 'kanban' | 'reminders'>('table');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [specialAlertFilter, setSpecialAlertFilter] = useState<
     'none' | 'all_alerts' | 'active_dup' | 'won_returning' | 'lost_returning' | 'spam_probe'
@@ -112,10 +111,8 @@ export function useLeadFiltersState(params: {
     if (Number.isInteger(pageParam) && pageParam > 1) {
       setCurrentPage(pageParam);
     }
-    if (urlParams.get('view') === 'split') setViewMode('split');
     if (urlParams.get('quickFilter') === 'overdue') setOverdueOnly(true);
     if (urlParams.get('quickAction') === 'create-lead') onQuickActionCreateLead?.();
-    if (urlParams.get('quickAction') === 'led-spec') onQuickActionLedSpec?.();
 
     const viewParam = urlParams.get('view');
     if (viewParam === 'kanban' || viewParam === 'table') {
