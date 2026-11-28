@@ -110,6 +110,7 @@ const LeadSplitTriageView = dynamic(
 );
 import { LeadSummaryAndRemindersBar } from './LeadSummaryAndRemindersBar';
 import { LeadListAndKanbanView } from './LeadListAndKanbanView';
+import { LeadBulkActionBar } from './LeadBulkActionBar';
 import { LeadDetailModal } from './LeadDetailModal';
 
 import {
@@ -234,6 +235,35 @@ export function LeadsWorkspace() {
   const isDetailDirtyRef = useRef<boolean>(false);
 
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
+  const [bulkSelectedLeadIds, setBulkSelectedLeadIds] = useState<number[]>([]);
+  const canBulkReassign = Boolean(user && hasBaPermission(user.roleCode, 'LEAD_REASSIGN'));
+  const canBulkUpdatePipeline = Boolean(
+    user && hasBaPermission(user.roleCode, 'LEAD_UPDATE_PIPELINE'),
+  );
+  const canUseBulkSelection = canBulkReassign || canBulkUpdatePipeline;
+
+  useEffect(() => {
+    setBulkSelectedLeadIds([]);
+  }, [currentPage, statusFilter, sourceWebsiteFilter, viewMode, specialAlertFilter, reminderFilter]);
+
+  const handleToggleBulkLead = useCallback((leadId: number) => {
+    setBulkSelectedLeadIds((prev) =>
+      prev.includes(leadId) ? prev.filter((id) => id !== leadId) : [...prev, leadId],
+    );
+  }, []);
+
+  const handleToggleBulkSelectAllVisible = useCallback((visibleIds: number[]) => {
+    setBulkSelectedLeadIds((prev) => {
+      const prevSet = new Set(prev);
+      const allSelected = visibleIds.length > 0 && visibleIds.every((id) => prevSet.has(id));
+      if (allSelected) {
+        return prev.filter((id) => !visibleIds.includes(id));
+      }
+      const merged = new Set(prev);
+      for (const id of visibleIds) merged.add(id);
+      return Array.from(merged);
+    });
+  }, []);
   const [leadDetailTab, setLeadDetailTab] = useState<
     'info' | 'pipeline' | 'attachments' | 'activity'
   >('info');
@@ -2391,6 +2421,23 @@ export function LeadsWorkspace() {
       />
 
       {/* Main Content: Table View vs Split-View vs Kanban View */}
+      {!loading && viewMode === 'table' && canUseBulkSelection && bulkSelectedLeadIds.length > 0 && (
+        <LeadBulkActionBar
+          selectedIds={bulkSelectedLeadIds}
+          canReassign={canBulkReassign}
+          canUpdatePipeline={canBulkUpdatePipeline}
+          salesOptions={salesOptions}
+          csrfToken={user?.csrfToken}
+          onClearSelection={() => setBulkSelectedLeadIds([])}
+          onCompleted={async (_result, summaryMessage) => {
+            setBulkSelectedLeadIds([]);
+            setErrorMsg(null);
+            setFeedbackMsg(summaryMessage);
+            await fetchLeads();
+          }}
+          onError={(msg) => setErrorMsg(msg)}
+        />
+      )}
       {loading ? (
         <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs space-y-3 animate-pulse">
           <div className="h-10 bg-slate-100 rounded-xl w-full" />
@@ -2436,6 +2483,10 @@ export function LeadsWorkspace() {
             setLeadDetailTab('info');
           }}
           onOpenInvestigative={(lead) => setInvestigativeLead(lead)}
+          selectionEnabled={viewMode === 'table' && canUseBulkSelection}
+          selectedLeadIds={bulkSelectedLeadIds}
+          onToggleLeadSelect={handleToggleBulkLead}
+          onToggleSelectAllVisible={handleToggleBulkSelectAllVisible}
         />
       )}
 
