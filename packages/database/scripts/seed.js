@@ -2,35 +2,12 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-
-const independentDbFile = path.resolve(__dirname, '../prisma/independent_v2.db').replace(/\\/g, '/');
-const devDbFile = path.resolve(__dirname, '../prisma/dev.db').replace(/\\/g, '/');
-const chosenDbFile =
-  fs.existsSync(independentDbFile) && fs.statSync(independentDbFile).size > 0
-    ? independentDbFile
-    : fs.existsSync(devDbFile) && fs.statSync(devDbFile).size > 0
-      ? devDbFile
-      : independentDbFile;
-const defaultDbUrl = chosenDbFile.startsWith('/') ? `file://${chosenDbFile}` : `file:${chosenDbFile}`;
+const { resolveDatabaseTarget } = require('./env-loader');
 
 function resolveTargetDatabase() {
-  const explicitPostgresUrl =
-    process.env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(process.env.DATABASE_URL)
-      ? process.env.DATABASE_URL
-      : process.env.USE_POSTGRES_TRIAL === '1' && process.env.PG_DATABASE_URL
-        ? process.env.PG_DATABASE_URL
-        : null;
-
-  const targetDbUrl =
-    explicitPostgresUrl ||
-    (process.env.DATABASE_URL &&
-    process.env.DATABASE_URL !== 'file:./dev.db' &&
-    process.env.DATABASE_URL !== 'file:./independent_v2.db'
-      ? process.env.DATABASE_URL
-      : defaultDbUrl);
-
+  const { isPostgres, explicitPostgresUrl, targetDbUrl } = resolveDatabaseTarget();
   return {
-    isPostgres: Boolean(explicitPostgresUrl),
+    isPostgres,
     explicitPostgresUrl,
     targetDbUrl,
   };
@@ -1151,9 +1128,15 @@ async function main() {
   const allowProdSeedAccounts = process.env.ALLOW_PRODUCTION_SEED_ACCOUNTS === 'true';
 
   if (seedMode !== 'demo') {
+    const existingUsersCount = await prisma.user.count({ where: { deletedAt: null } });
     console.log(
       `[db:seed:catalog] Đã nạp 8 vai trò BA, ${BA_PRODUCTS_AUTHORITATIVE.length} sản phẩm chuẩn BA và cấu hình mặc định (KHÔNG tạo tài khoản hay dữ liệu Lead/Thiết kế mẫu).`,
     );
+    if (existingUsersCount === 0) {
+      console.log(
+        '[db:seed:catalog] Lưu ý: CSDL hiện có 0 tài khoản đăng nhập. Để tạo tài khoản dev/demo local, chạy: npm run db:seed:demo (hoặc tạo Admin thật bằng: npm run db:provision:admin).',
+      );
+    }
     return;
   }
 
@@ -1164,6 +1147,11 @@ async function main() {
   }
 
   const shouldSeedAccounts = process.env.SKIP_SEED_ACCOUNTS !== 'true';
+  if (!shouldSeedAccounts) {
+    console.warn(
+      '[db:seed:demo] CẢNH BÁO: SKIP_SEED_ACCOUNTS="true" đang bật trong môi trường/.env nên KHÔNG tạo tài khoản đăng nhập nào. Đặt SKIP_SEED_ACCOUNTS="false" (hoặc xóa biến này) trong .env local rồi chạy lại npm run db:seed:demo.',
+    );
+  }
   if (shouldSeedAccounts) {
     const configuredSeedPassword = (process.env.SEED_DEV_PASSWORD || '').trim();
     if (isProductionEnv && !configuredSeedPassword) {

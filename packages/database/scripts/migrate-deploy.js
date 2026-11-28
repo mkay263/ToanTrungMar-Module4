@@ -2,35 +2,17 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-
-const defaultDbFile = path.resolve(__dirname, '../prisma/independent_v2.db').replace(/\\/g, '/');
-const defaultDbUrl = defaultDbFile.startsWith('/') ? `file://${defaultDbFile}` : `file:${defaultDbFile}`;
+const { resolveDatabaseTarget } = require('./env-loader');
 
 function resolveTargetDatabase() {
-  const explicitDirectPostgresUrl =
-    process.env.DIRECT_URL && /^postgres(ql)?:\/\//i.test(process.env.DIRECT_URL)
-      ? process.env.DIRECT_URL
-      : process.env.PG_DIRECT_URL && /^postgres(ql)?:\/\//i.test(process.env.PG_DIRECT_URL)
-        ? process.env.PG_DIRECT_URL
-        : null;
-
-  const explicitPostgresUrl =
-    explicitDirectPostgresUrl ||
-    (process.env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(process.env.DATABASE_URL)
-      ? process.env.DATABASE_URL
-      : process.env.USE_POSTGRES_TRIAL === '1' && process.env.PG_DATABASE_URL
-        ? process.env.PG_DATABASE_URL
-        : null);
-
-  const targetDbUrl =
-    explicitPostgresUrl ||
-    (process.env.DATABASE_URL &&
-    process.env.DATABASE_URL !== 'file:./independent_v2.db' &&
-    process.env.DATABASE_URL !== 'file:./dev.db'
-      ? process.env.DATABASE_URL
-      : defaultDbUrl);
-
-  return { explicitPostgresUrl, targetDbUrl, usingDirectUrl: Boolean(explicitDirectPostgresUrl) };
+  // Prefer non-pooled DIRECT_URL / PG_DIRECT_URL for Neon PostgreSQL DDL migrations
+  const { explicitDirectPostgresUrl, explicitPostgresUrl, targetDbUrl } = resolveDatabaseTarget();
+  const effectivePgUrl = explicitDirectPostgresUrl || explicitPostgresUrl;
+  return {
+    explicitPostgresUrl: effectivePgUrl,
+    targetDbUrl: effectivePgUrl || targetDbUrl,
+    usingDirectUrl: Boolean(explicitDirectPostgresUrl),
+  };
 }
 
 function ensureSqliteParentDir(dbUrl) {

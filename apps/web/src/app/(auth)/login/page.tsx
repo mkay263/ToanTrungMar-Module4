@@ -84,7 +84,13 @@ export default function LoginPage() {
         // Ignore storage write issues
       }
 
-      await refreshSession();
+      const verifiedUser = await refreshSession();
+      if (!verifiedUser) {
+        setErrorMessage(
+          'Đăng nhập đã được chấp nhận nhưng trình duyệt không lưu được cookie phiên. Vui lòng kiểm tra cấu hình HTTPS/Cookie hoặc tải lại trang rồi thử lại.',
+        );
+        return;
+      }
       await refreshUnreadCount();
       router.replace(resolveSafePostLoginPath());
     } catch (err) {

@@ -134,6 +134,18 @@ export async function authenticateUser(input: {
   userAgent?: string;
 }): Promise<{ user: SessionUserDto; rawSessionToken: string; expiresAt: Date }> {
   const user = await findUserByIdentifier(input.identifier);
+  if (!user) {
+    const activeUserCount = await prisma.user.count({
+      where: { deletedAt: null, isActive: true },
+    });
+    if (activeUserCount === 0) {
+      throw new AuthServiceError(
+        'NO_USERS_PROVISIONED',
+        'Cơ sở dữ liệu chưa có tài khoản nào được khởi tạo. Nếu chạy local dev, chạy "npm run db:seed:demo" (hoặc tạo Admin thật bằng "npm run db:provision:admin").',
+        503,
+      );
+    }
+  }
   if (!user || user.deletedAt || !verifyPassword(input.password, user.passwordHash)) {
     await recordAuditLog({
       actorUserId: user?.id ?? null,

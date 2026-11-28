@@ -10,14 +10,21 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   if (url.searchParams.get('optional') === '1') {
     const rawToken = extractSessionTokenFromRequest(req);
-    const resolved = await resolveSessionFromToken(rawToken);
+    let resolved: Awaited<ReturnType<typeof resolveSessionFromToken>> = null;
+    try {
+      resolved = await resolveSessionFromToken(rawToken);
+    } catch {
+      resolved = null;
+    }
     const response = jsonSuccess({
       user: resolved?.user ?? null,
       authenticated: Boolean(resolved?.user),
     });
     if (rawToken && !resolved) {
+      const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
       const isHttps =
-        req.headers.get('x-forwarded-proto') === 'https' || req.url.startsWith('https://');
+        forwardedProto === 'https' ||
+        (forwardedProto !== 'http' && req.url.startsWith('https://'));
       response.cookies.set(APP_CONFIG.sessionCookieName, '', {
         httpOnly: true,
         sameSite: 'lax',
