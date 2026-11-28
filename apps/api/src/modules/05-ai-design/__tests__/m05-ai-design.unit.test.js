@@ -634,3 +634,66 @@ test('M05-17: acquireQuickLedInFlightLock prevents concurrent duplicate Cloud AI
   });
   releaseQuickLedInFlightLock(lock1Retry.lockKey);
 });
+
+test('M05-18: led-ai-playbook builds high-quality structured prompts for Banner LED and Site Photo with technical specs', () => {
+  const {
+    buildHighQualityStructuredPrompt,
+    computeCompactLedSpecTag,
+  } = require('../led-ai-playbook.ts');
+
+  const bannerPrompt = buildHighQualityStructuredPrompt({
+    workflow: 'banner',
+    cleanIdea: 'Banner hợp tác Toàn Trung - UTH',
+    widthM: 4.8,
+    heightM: 2.7,
+    bannerWidthPx: 1920,
+    bannerHeightPx: 1080,
+    aspectRatio: '16:9',
+    pitch: 'P2.5',
+    screenStyle: 'flat',
+  });
+  assert.ok(bannerPrompt.startsWith('@TaoAnhPoster:'));
+  assert.ok(bannerPrompt.includes('1920×1080px'));
+  assert.ok(bannerPrompt.includes('bố cục 3 vùng'));
+
+  const specTag = computeCompactLedSpecTag({
+    widthM: 4.8,
+    heightM: 2.7,
+    pitch: 'P2.5',
+    screenStyle: 'flat',
+  });
+  assert.equal(specTag.areaM2, 12.96);
+
+  const sitePrompt = buildHighQualityStructuredPrompt({
+    workflow: 'perspective_3d',
+    cleanIdea: 'Ghép màn hình hội trường có số liệu kích thước',
+    widthM: 4.8,
+    heightM: 2.7,
+    bannerWidthPx: 1536,
+    bannerHeightPx: 1024,
+    aspectRatio: '16:9',
+    pitch: 'P2.5',
+    screenStyle: 'flat',
+  });
+  assert.ok(sitePrompt.startsWith('@TaoAnh:'));
+  assert.ok(sitePrompt.includes('12.96m²'));
+  assert.ok(sitePrompt.includes('đường gióng kích thước'));
+});
+
+test('M05-19: rankCostOptimalChatModel prioritizes fast low-cost models over expensive frontier models', () => {
+  const { rankCostOptimalChatModel } = require('../led-ai-playbook.ts');
+  const models = ['claude-opus-4', 'gpt-5', 'gpt-4o-mini', 'gemini-2.5-flash', 'claude-3-5-haiku'];
+  const sorted = [...models].sort((a, b) => rankCostOptimalChatModel(a) - rankCostOptimalChatModel(b));
+  assert.ok(
+    sorted.indexOf('gemini-2.5-flash') < sorted.indexOf('claude-opus-4'),
+    'gemini-2.5-flash must rank ahead of claude-opus-4 for cost-optimal chat',
+  );
+  assert.ok(
+    sorted.indexOf('gpt-4o-mini') < sorted.indexOf('gpt-5'),
+    'gpt-4o-mini must rank ahead of gpt-5 for cost-optimal chat',
+  );
+  assert.ok(
+    sorted.indexOf('claude-3-5-haiku') < sorted.indexOf('claude-opus-4'),
+    'haiku must rank ahead of opus for cost-optimal chat',
+  );
+});

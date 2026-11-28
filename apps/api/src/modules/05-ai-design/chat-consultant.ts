@@ -12,6 +12,7 @@ import type { RoutedCommandResult } from './command-router';
 import type { ProjectDesignContext } from './design-context';
 import type { StoredMetadata } from './design-mappers';
 import { evaluateLedTechnicalConfig } from './led-technical.engine';
+import { rankCostOptimalChatModel } from './led-ai-playbook';
 import {
   formatVietnamNowLabel,
   gatherLiveWebGrounding,
@@ -351,7 +352,7 @@ export async function runConsultantChatTurn(params: {
 
   const rawHistory = (currentMeta.chatMessages || [])
     .filter((m) => m.text && !m.id.startsWith('msg-ai-welcome-'))
-    .slice(-8);
+    .slice(-6);
 
   let liveChatSucceeded = false;
   const liveChatErrors: string[] = [];
@@ -398,15 +399,7 @@ export async function runConsultantChatTurn(params: {
         ? `${cleanBase}/chat/completions`
         : `${cleanBase}/v1/chat/completions`;
 
-      const rankGatewayModel = (id: string): number => {
-        const l = id.toLowerCase();
-        if (l.includes('gemini-3') || l.includes('claude-sonnet') || l.includes('gpt-6')) return 0;
-        if (l.includes('gpt-5') || l.includes('claude-opus') || l.includes('gpt-4o')) return 1;
-        if (l.includes('haiku') || l.includes('mini') || l.includes('lite') || l.includes('nano')) {
-          return 3;
-        }
-        return 2;
-      };
+      const rankGatewayModel = (id: string): number => rankCostOptimalChatModel(id);
 
       const rawRequestedChatCandidate =
         input.modelId &&
