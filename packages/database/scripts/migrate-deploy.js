@@ -6,7 +6,9 @@ const { resolveDatabaseTarget } = require('./env-loader');
 
 function resolveTargetDatabase() {
   // Prefer non-pooled DIRECT_URL / PG_DIRECT_URL for Neon PostgreSQL DDL migrations
-  const { explicitDirectPostgresUrl, explicitPostgresUrl, targetDbUrl } = resolveDatabaseTarget();
+  const { explicitDirectPostgresUrl, explicitPostgresUrl, targetDbUrl } = resolveDatabaseTarget({
+    includeWebEnv: true,
+  });
   const effectivePgUrl = explicitDirectPostgresUrl || explicitPostgresUrl;
   return {
     explicitPostgresUrl: effectivePgUrl,

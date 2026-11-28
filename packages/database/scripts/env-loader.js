@@ -160,7 +160,9 @@ function normalizeSqliteDatabaseUrl(rawUrl, repoRoot = REPO_ROOT) {
 function resolveDatabaseTarget(options = {}) {
   const repoRoot = options.repoRoot || REPO_ROOT;
   const env = options.env || process.env;
-  if (options.loadEnv !== false) {
+  const callerHasExplicitDbUrl =
+    typeof env.DATABASE_URL === 'string' && env.DATABASE_URL.trim().length > 0;
+  if (options.loadEnv !== false && !callerHasExplicitDbUrl) {
     loadWorkspaceEnv({
       repoRoot,
       env,
@@ -169,15 +171,24 @@ function resolveDatabaseTarget(options = {}) {
     });
   }
 
-  const explicitDirectPostgresUrl =
-    env.DIRECT_URL && /^postgres(ql)?:\/\//i.test(env.DIRECT_URL.trim())
+  const callerForcesSqlite =
+    typeof env.DATABASE_URL === 'string' &&
+    /^file:/i.test(env.DATABASE_URL.trim()) &&
+    env.USE_POSTGRES_TRIAL !== '1';
+
+  const explicitDirectPostgresUrl = callerForcesSqlite
+    ? null
+    : env.DIRECT_URL && /^postgres(ql)?:\/\//i.test(env.DIRECT_URL.trim())
       ? env.DIRECT_URL.trim()
       : env.PG_DIRECT_URL && /^postgres(ql)?:\/\//i.test(env.PG_DIRECT_URL.trim())
         ? env.PG_DIRECT_URL.trim()
         : null;
 
-  const explicitPostgresUrl =
-    env.USE_POSTGRES_TRIAL === '1' && env.PG_DATABASE_URL && /^postgres(ql)?:\/\//i.test(env.PG_DATABASE_URL.trim())
+  const explicitPostgresUrl = callerForcesSqlite
+    ? null
+    : env.USE_POSTGRES_TRIAL === '1' &&
+        env.PG_DATABASE_URL &&
+        /^postgres(ql)?:\/\//i.test(env.PG_DATABASE_URL.trim())
       ? env.PG_DATABASE_URL.trim()
       : env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(env.DATABASE_URL.trim())
         ? env.DATABASE_URL.trim()

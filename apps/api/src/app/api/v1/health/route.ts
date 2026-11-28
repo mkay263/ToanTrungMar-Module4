@@ -31,11 +31,14 @@ export async function GET() {
   }
 
   const healthy = dbStatus === 'ok' && storageStatus === 'ok';
+  const databaseProvider =
+    process.env.DATABASE_PROVIDER === 'postgresql' ? 'postgresql' : 'sqlite';
 
   return NextResponse.json(
     {
       ok: healthy,
       status: healthy ? 'healthy' : 'degraded',
+      databaseProvider,
       checks: {
         database: dbStatus,
         storage: storageStatus,

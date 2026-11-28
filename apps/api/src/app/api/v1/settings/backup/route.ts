@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { prisma } from '@toantrung/database';
 import { APP_CONFIG } from '../../../../../core/config';
+import { bumpDomainRevisions } from '../../../../../core/cache/server-data-cache';
 import { enforceMutationRateLimit, getClientIp, jsonError, jsonSuccess } from '../../../../../core/http';
 import { logServerEvent, summarizeError } from '../../../../../core/logging/logger';
 import { requireAdminSession } from '../../../../../core/permissions';
@@ -297,6 +298,8 @@ export async function POST(req: Request) {
           ipAddress: getClientIp(req),
         },
       });
+
+      bumpDomainRevisions(['branding', 'reports'], 'company_profile_updated');
 
       return jsonSuccess({ companyProfile: profile });
     }
