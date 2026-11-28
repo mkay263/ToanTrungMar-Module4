@@ -30,8 +30,8 @@ export interface PeekCacheEntryResult<T> {
   isFresh: boolean;
 }
 
-const GET_CACHE_FRESH_TTL_MS = 20_000;
-const GET_CACHE_STALE_TTL_MS = 180_000;
+const GET_CACHE_FRESH_TTL_MS = 90_000;
+const GET_CACHE_STALE_TTL_MS = 600_000;
 const MAX_CACHE_ENTRIES = 150;
 
 const apiGetCache = new Map<string, CacheEntry>();

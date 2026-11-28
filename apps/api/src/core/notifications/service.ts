@@ -140,7 +140,7 @@ export async function countUnreadNotificationsFast(
   const res = await getOrComputeScopedCache<number>({
     key: `notif-unread-count:${userId}`,
     domains: ['notifications'],
-    ttlMs: 15_000,
+    ttlMs: 60_000,
     compute: () =>
       prisma.notification.count({
         where: { userId, isRead: false },
@@ -165,7 +165,7 @@ export async function listUserNotifications(
   const cached = await getOrComputeScopedCache({
     key: `notif-list:${userId}:${roleCode}:${summaryOnly ? 'summary' : 'full'}`,
     domains: ['notifications'],
-    ttlMs: 15_000,
+    ttlMs: 60_000,
     bypassCache: options?.bypassCache,
     compute: async () => {
       const userDept = getDepartmentScopeForRole(roleCode);

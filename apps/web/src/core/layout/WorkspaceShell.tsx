@@ -33,11 +33,27 @@ import {
   type BaPermissionKey,
   type NotificationDto,
 } from '@toantrung/contracts';
-import { apiRequest } from '../http/client';
+import { apiRequest, prefetchApiCache } from '../http/client';
 import { publishDataSync, subscribeDataSync } from '../http/data-sync-bus';
 import { useSession } from '../session/SessionContext';
 import { formatCompactLeadCode } from '@/modules/01-leads/leads-helpers';
 import { SectionErrorBoundary } from '../components/common/WorkspaceFaultIsolation';
+
+const ROUTE_API_PREFETCH_MAP: Record<string, string> = {
+  '/leads': '/api/v1/leads?includeSpam=true',
+  '/design': '/api/v1/design',
+  '/reports': '/api/v1/reports?preset=30d',
+  '/tracking': '/api/v1/tracking?preset=30d',
+  '/ads': '/api/v1/ads?preset=30d',
+  '/dashboard': '/api/v1/reports?preset=30d',
+};
+
+function prefetchRouteApiData(href: string): void {
+  const apiPath = ROUTE_API_PREFETCH_MAP[href];
+  if (apiPath) {
+    prefetchApiCache(apiPath);
+  }
+}
 
 const GlobalCommandPalette = dynamic(
   () => import('../components/common/GlobalCommandPalette'),
@@ -641,6 +657,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                   key={item.href}
                   href={item.href}
                   prefetch={true}
+                  onMouseEnter={() => prefetchRouteApiData(item.href)}
+                  onFocus={() => prefetchRouteApiData(item.href)}
                   aria-current={active ? 'page' : undefined}
                   className={`relative h-full inline-flex items-center px-1 group focus-visible:outline-none`}
                 >

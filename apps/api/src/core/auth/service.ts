@@ -269,7 +269,7 @@ export async function resolveSessionFromToken(rawToken: string | undefined | nul
     if (oldestKey !== undefined) sessionCache.delete(oldestKey);
   }
   sessionCache.set(tokenHash, {
-    expiresAtMs: now + 10_000,
+    expiresAtMs: now + 60_000,
     sessionExpiresAtMs: session.expiresAt.getTime(),
     value: resolved,
   });
