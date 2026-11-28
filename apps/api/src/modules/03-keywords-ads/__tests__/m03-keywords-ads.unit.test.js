@@ -85,6 +85,7 @@ const {
   computeSeoComparisonDelta,
   computePeriodMetricsFromRows,
   validateAiClaimsAgainstSnapshot,
+  exportSeoReportPrintableHtml,
 } = require('../seo-report.service.ts');
 const {
   CreateSeoKeywordSchema,
@@ -322,4 +323,62 @@ test('M03-11: UpdateSeoArticleDraftSchema & ApproveAndScheduleSeoArticleSchema v
     scheduledPublishAt: '2026-12-01T09:00:00.000Z',
   });
   assert.equal(scheduleOk.success, true);
+});
+
+test('M03-12: exportSeoReportPrintableHtml renders A4 print-to-PDF layout and escapes XSS payloads', () => {
+  const html = exportSeoReportPrintableHtml({
+    id: 'seo-rep-pdf-01',
+    website: 'toantrung.com.vn',
+    createdByName: 'MKT <script>alert(1)</script>',
+    generationMode: 'LIVE_AI',
+    modelUsed: 'gemini-2.5-flash',
+    editedContent: '## Tổng kết kỳ\n- Tăng trưởng mạnh nhóm LED hội trường\n<img src=x onerror=alert(1)>',
+    snapshot: {
+      sourcePlatform: 'Google Search Console',
+      periodDays: 30,
+      generatedAt: '2026-11-29T00:00:00.000Z',
+      current: {
+        startDate: '2026-10-30',
+        endDate: '2026-11-28',
+        daysWithData: 30,
+        totalClicks: 1240,
+        totalImpressions: 32000,
+        overallCtrPct: 3.88,
+        weightedAvgPosition: 4.5,
+      },
+      previous: {
+        startDate: '2026-09-30',
+        endDate: '2026-10-29',
+        daysWithData: 30,
+        totalClicks: 1000,
+        totalImpressions: 28000,
+        overallCtrPct: 3.57,
+        weightedAvgPosition: 5.1,
+      },
+      comparison: {
+        clicksDeltaLabel: '+24%',
+        impressionsDeltaLabel: '+14.3%',
+        ctrDeltaPctPoints: 0.31,
+      },
+      leadsFromWebsiteCount: 18,
+      topKeywords: [
+        {
+          keyword: 'màn hình led hội trường p2.5',
+          clicks: 240,
+          impressions: 4200,
+          ctrPct: 5.71,
+          avgPosition: 2.8,
+          prevClicks: 190,
+          clicksDelta: 50,
+          clicksDeltaPct: 26.3,
+        },
+      ],
+      topPages: [],
+    },
+  });
+  assert.ok(html.includes('@page { size: A4;'));
+  assert.ok(html.includes('In / Lưu PDF'));
+  assert.ok(html.includes('màn hình led hội trường p2.5'));
+  assert.equal(html.includes('<script>alert(1)</script>'), false, 'Script tags must be escaped');
+  assert.equal(html.includes('<img src=x onerror=alert(1)>'), false, 'Raw HTML tags in narrative must be escaped');
 });

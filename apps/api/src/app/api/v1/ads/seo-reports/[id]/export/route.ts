@@ -2,6 +2,7 @@ import { jsonError } from '../../../../../../../core/http';
 import { requirePermissionSession } from '../../../../../../../core/permissions';
 import {
   exportSeoReportDocxBuffer,
+  exportSeoReportPrintableHtml,
   exportSeoReportXlsxBuffer,
   listSeoAiReports,
   type SeoAiReportRecord,
@@ -26,6 +27,21 @@ export async function GET(
     const url = new URL(req.url);
     const format = (url.searchParams.get('format') || 'docx').toLowerCase();
     const safeSite = report.website.replace(/[^a-z0-9._-]/gi, '_');
+
+    if (format === 'pdf' || format === 'print') {
+      const html = exportSeoReportPrintableHtml(report);
+      return new Response(html, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Disposition': `inline; filename="BaoCao_SEO_${safeSite}_${report.id}.html"`,
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy':
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'self'",
+        },
+      });
+    }
 
     if (format === 'xlsx') {
       const buf = exportSeoReportXlsxBuffer(report);
