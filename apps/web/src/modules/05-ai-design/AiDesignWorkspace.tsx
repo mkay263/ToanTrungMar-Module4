@@ -355,7 +355,7 @@ export function AiDesignWorkspace() {
   // Canvas Viewport Enhancements: Collapsible Version History & Fill/Cover Mode
   const [collapseVersionHistory, setCollapseVersionHistory] = useState<boolean>(true);
   const [showVersionDetails, setShowVersionDetails] = useState<boolean>(false);
-  const [imageFitMode, setImageFitMode] = useState<'cover' | 'contain'>('cover');
+  const [imageFitMode, setImageFitMode] = useState<'cover' | 'contain'>('contain');
   const [showPromptMenu, setShowPromptMenu] = useState<boolean>(false);
 
   useEffect(() => {
@@ -1681,10 +1681,10 @@ export function AiDesignWorkspace() {
     }
   };
 
-  // Client-side image downscaler (max edge 1536px) to cut M05 image input tokens ~40% on 4K photos
+  // Client-side image downscaler (max edge 1024px Eco) to cut M05 vision input tokens ~55% on 4K photos
   const readImageFileOptimizedForAi = async (
     file: File,
-    maxEdge = 1536
+    maxEdge = 1024
   ): Promise<{ base64: string; mimeType: string }> => {
     const rawDataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
@@ -1716,7 +1716,7 @@ export function AiDesignWorkspace() {
       if (!ctx) return { base64: rawBase64, mimeType: fallbackMime };
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       const outMime = fallbackMime === 'image/png' ? 'image/png' : 'image/jpeg';
-      const outDataUrl = canvas.toDataURL(outMime, outMime === 'image/jpeg' ? 0.88 : undefined);
+      const outDataUrl = canvas.toDataURL(outMime, outMime === 'image/jpeg' ? 0.82 : undefined);
       const outB64 = outDataUrl.split(',')[1] || rawBase64;
       return outB64.length < rawBase64.length
         ? { base64: outB64, mimeType: outMime }
@@ -1736,7 +1736,7 @@ export function AiDesignWorkspace() {
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const optimized = await readImageFileOptimizedForAi(file, 1536);
+        const optimized = await readImageFileOptimizedForAi(file, 1024);
         await apiRequest(`/api/v1/design/${currentProject.id}`, {
           method: 'POST',
           csrfToken: user?.csrfToken,
@@ -1773,7 +1773,7 @@ export function AiDesignWorkspace() {
       const uploadedIds: string[] = [];
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const optimized = await readImageFileOptimizedForAi(file, 1536);
+        const optimized = await readImageFileOptimizedForAi(file, 1024);
         const res = await apiRequest<{ photoId?: string }>(`/api/v1/design/${currentProject.id}`, {
           method: 'POST',
           csrfToken: user?.csrfToken,
@@ -2333,8 +2333,8 @@ export function AiDesignWorkspace() {
   );
 
   const [naturalImageRatio, setNaturalImageRatio] = useState<number | null>(null);
-  // Canvas ratio mode: default strictly to standard 16:9
-  const [canvasRatioMode, setCanvasRatioMode] = useState<'16:9' | 'fit_image'>('16:9');
+  // Canvas ratio mode: default strictly to fit_image so generated banners/photos are NEVER cropped
+  const [canvasRatioMode, setCanvasRatioMode] = useState<'16:9' | 'fit_image'>('fit_image');
   const projectAspectRatio = (() => {
     const [w, h] = String(currentProject?.aspectRatio || '16:9').split(':').map(Number);
     return w > 0 && h > 0 ? w / h : 16 / 9;
@@ -2756,8 +2756,10 @@ export function AiDesignWorkspace() {
                   uploadPhotoInputRef={uploadPhotoInputRef}
                   canvasContainerRef={canvasContainerRef}
                   canvasRatioMode={canvasRatioMode}
+                  setCanvasRatioMode={setCanvasRatioMode}
                   canvasRatio={canvasRatio}
                   imageFitMode={imageFitMode}
+                  setImageFitMode={setImageFitMode}
                   ambientLightingMode={ambientLightingMode}
                   ledBrightnessNits={ledBrightnessNits}
                   draggingPointIdx={draggingPointIdx}

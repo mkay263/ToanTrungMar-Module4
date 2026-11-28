@@ -605,7 +605,8 @@ export class UniversalCloudAiProvider implements AiDesignProvider {
     referenceImageMimeType?: string,
     productReferenceBuffers?: Array<{ buffer: Buffer; mimeType: string; name: string }>,
     requireReferenceEdit?: boolean,
-    maskImageBuffer?: Buffer
+    maskImageBuffer?: Buffer,
+    quality: 'draft' | 'high_quality' = 'draft'
   ): Promise<ProviderGenerationResult> {
     const started = Date.now();
     if (simulateTimeout) {
@@ -739,7 +740,8 @@ export class UniversalCloudAiProvider implements AiDesignProvider {
           form.append('prompt', editInstruction);
           form.append('size', chosenSize);
           if (includeQuality && isGptImageFamily) {
-            form.append('quality', 'high');
+            // FinOps: 'low' in draft mode cuts output image tokens ~85-90% (~$0.01 vs ~$0.17 for 'high')
+            form.append('quality', quality === 'high_quality' ? 'high' : 'low');
           }
 
           const totalImageInputs =
@@ -795,7 +797,7 @@ export class UniversalCloudAiProvider implements AiDesignProvider {
           });
         }
       } else {
-        const fullBleedPrompt = `${prompt.trim()}. Full-bleed edge-to-edge composition filling 100% of the frame with no margins, no letterboxing, no borders, no rounded frame corners, ultra-sharp crisp high-resolution details.`;
+        const fullBleedPrompt = `${prompt.trim()}. Full-bleed edge-to-edge composition, no margins, no borders, no rounded frame corners.`;
         const payloadBody: Record<string, unknown> = {
           model: effectiveModel,
           prompt: fullBleedPrompt,
@@ -803,9 +805,10 @@ export class UniversalCloudAiProvider implements AiDesignProvider {
           size: chosenSize,
         };
         if (isGptImageFamily) {
-          payloadBody.quality = 'high';
+          // FinOps: 'low' in draft mode cuts output image tokens ~85-90%; only use 'high' for Final HD
+          payloadBody.quality = quality === 'high_quality' ? 'high' : 'low';
         } else if (/^dall-e-3/i.test(effectiveModel)) {
-          payloadBody.quality = 'hd';
+          payloadBody.quality = quality === 'high_quality' ? 'hd' : 'standard';
           payloadBody.response_format = 'b64_json';
         } else {
           payloadBody.response_format = 'b64_json';
@@ -991,14 +994,15 @@ export class UniversalCloudAiProvider implements AiDesignProvider {
     return this.invokeEndpoint(
       input.prompt,
       modelId,
-      1792,
+      1536,
       1024,
       input.simulateTimeout,
       input.referenceImageBuffer,
       input.referenceImageMimeType,
       input.productReferenceBuffers,
       input.requireReferenceEdit,
-      input.maskImageBuffer
+      input.maskImageBuffer,
+      input.quality || 'draft'
     );
   }
 
@@ -1014,7 +1018,8 @@ export class UniversalCloudAiProvider implements AiDesignProvider {
       input.referenceImageMimeType,
       input.productReferenceBuffers,
       input.requireReferenceEdit,
-      input.maskImageBuffer
+      input.maskImageBuffer,
+      input.quality || 'draft'
     );
   }
 }

@@ -697,3 +697,72 @@ test('M05-19: rankCostOptimalChatModel prioritizes fast low-cost models over exp
     'haiku must rank ahead of opus for cost-optimal chat',
   );
 });
+
+test('M05-20: FinOps image generation sends quality=low in draft mode (never hardcoded high) and quality=high only for Final HD', async (t) => {
+  const { UniversalCloudAiProvider } = require('../providers/universal-cloud.provider.ts');
+  const origFetch = global.fetch;
+  const capturedBodies = [];
+
+  global.fetch = async (_url, opts) => {
+    capturedBodies.push(JSON.parse(opts.body));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: [
+          {
+            b64_json:
+              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          },
+        ],
+        usage: { prompt_tokens: 45, completion_tokens: 272, total_tokens: 317 },
+      }),
+    };
+  };
+  t.after(() => {
+    global.fetch = origFetch;
+  });
+
+  const provider = new UniversalCloudAiProvider({
+    providerId: 'openai_dalle',
+    providerName: 'OpenAI Gateway',
+    apiKey: 'sk-test-123',
+    baseUrl: 'https://api.openai.com/v1',
+    activeModel: 'gpt-image-1',
+    costPerImageUsd: 0.015,
+    notes: '',
+  });
+
+  await provider.generateBannerDraft({
+    prompt: 'Banner LED Toàn Trung',
+    modelId: 'gpt-image-1',
+    dimensions: { widthPx: 1920, heightPx: 1080, aspectRatio: '16:9' },
+    quality: 'draft',
+  });
+  await provider.generateBannerDraft({
+    prompt: 'Banner LED Toàn Trung Final',
+    modelId: 'gpt-image-1',
+    dimensions: { widthPx: 1920, heightPx: 1080, aspectRatio: '16:9' },
+    quality: 'high_quality',
+  });
+
+  assert.equal(capturedBodies.length, 2);
+  assert.equal(capturedBodies[0].quality, 'low', 'Draft mode must send quality=low to save ~85-90% image tokens');
+  assert.equal(capturedBodies[1].quality, 'high', 'Final HD mode must send quality=high');
+});
+
+test('M05-21: M05 Studio defaults canvas to fit_image + contain (no cropped banner text) and 1024px eco image downscaling', () => {
+  const workspaceSrc = fs.readFileSync(
+    path.join(V2_ROOT, 'apps/web/src/modules/05-ai-design/AiDesignWorkspace.tsx'),
+    'utf8',
+  );
+  const stageSrc = fs.readFileSync(
+    path.join(V2_ROOT, 'apps/web/src/modules/05-ai-design/StudioCanvasStage.tsx'),
+    'utf8',
+  );
+  assert.ok(workspaceSrc.includes("useState<'cover' | 'contain'>('contain')"));
+  assert.ok(workspaceSrc.includes("useState<'16:9' | 'fit_image'>('fit_image')"));
+  assert.ok(workspaceSrc.includes('readImageFileOptimizedForAi(file, 1024)'));
+  assert.ok(stageSrc.includes('Tải 4K ($0)'));
+  assert.ok(stageSrc.includes('Khớp ảnh'));
+});

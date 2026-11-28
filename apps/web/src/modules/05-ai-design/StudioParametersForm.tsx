@@ -244,12 +244,13 @@ export function StudioParametersForm({
             <label className="block text-xs font-semibold text-slate-600 mb-1">
               Chọn nhanh độ phân giải chuẩn (px)
             </label>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-5 gap-1.5">
               {[
                 { label: 'HD 720p', w: 1280, h: 720, r: '16:9' },
                 { label: 'Full HD', w: 1920, h: 1080, r: '16:9' },
                 { label: 'Vuông 1:1', w: 1080, h: 1080, r: '1:1' },
                 { label: '4K UHD', w: 3840, h: 2160, r: '16:9' },
+                { label: '4K Cinema', w: 4096, h: 2160, r: '16:9' },
               ].map((preset) => (
                 <button
                   key={preset.label}
