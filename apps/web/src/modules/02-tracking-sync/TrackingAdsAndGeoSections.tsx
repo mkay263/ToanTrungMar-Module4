@@ -12,6 +12,7 @@ import {
 } from '@toantrung/contracts';
 import { AnimatedMetricNumber } from '@/components/common/AnimatedMetricNumber';
 import { MktSpreadsheetCalcBar, type useMktExcelSelection } from '@/components/common/MktSpreadsheetCalcBar';
+import type { DashboardScopeState } from '@/core/dashboard/useDashboardScope';
 import type { LineageMetricType } from '@/core/components/common/KpiAuditLineageDrawer';
 import { AdsExcelTableSection } from './AdsExcelTableSection';
 
@@ -203,7 +204,7 @@ export interface TrackingAdsAndGeoSectionsProps {
   setAdsMetricSecondary: (m: 'cost' | 'clicks' | 'impressions' | 'conversions') => void;
   compareEnabled: boolean;
   scope: { websiteId?: string; preset: string };
-  updateScope: (patch: { preset?: '7D' | '14D' | '30D' | 'THIS_MONTH' }) => void;
+  updateScope: (patch: Partial<DashboardScopeState>) => void;
   adsScopeMode: 'all' | 'website';
   setAdsScopeMode: React.Dispatch<React.SetStateAction<'all' | 'website'>>;
   setAdsPage: React.Dispatch<React.SetStateAction<number>>;
