@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { Activity, ArrowRight, Clock, Globe, Users } from 'lucide-react';
-import type { ScopedReportsDashboardDto } from '@toantrung/contracts';
+import type { ReportsDashboardDto, WebsiteOverviewItemDto } from '@toantrung/contracts';
 import { formatCompactLeadCode } from '@/modules/01-leads/leads-helpers';
 
 export interface DashboardRecentActivity {
@@ -17,21 +17,10 @@ export interface DashboardRecentActivity {
   createdAt: string;
 }
 
-export interface DashboardWebsiteMatrixRow {
-  websiteId: string;
-  shortName: string;
-  domain: string;
-  pageViews: number | null;
-  gscClicks: number | null;
-  totalLeadsL1: number;
-  sharePct: number;
-  isDirectOrUnmapped: boolean;
-}
-
 export interface DashboardWebsitesAndActivitySectionProps {
   isLoading: boolean;
   hasReport: boolean;
-  websiteRows: DashboardWebsiteMatrixRow[];
+  websiteRows: WebsiteOverviewItemDto[];
   scopeQueryForLinks: string;
   canViewLeads: boolean;
   totalSystemPageViews: number | null;
@@ -39,7 +28,7 @@ export interface DashboardWebsitesAndActivitySectionProps {
   rightCardTab: 'activity' | 'team';
   onChangeRightCardTab: (tab: 'activity' | 'team') => void;
   recentActivities: DashboardRecentActivity[];
-  salesRows: ScopedReportsDashboardDto['salesPerformance'];
+  salesRows: ReportsDashboardDto['salesPerformance'];
   maxSalesLeads: number;
   getActivityDotColor: (actionType: string) => string;
   formatVnTime: (iso: string) => string;
