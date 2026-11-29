@@ -4,12 +4,17 @@ import React from 'react';
 import { X } from 'lucide-react';
 import {
   formatSafePeriodComparison,
-  type M03SeoWorkspaceDto,
+  type M03AdsSeoDashboardDto,
 } from '@toantrung/contracts';
-import { MktSpreadsheetCalcBar } from '@/components/common/MktSpreadsheetCalcBar';
+import {
+  MktSpreadsheetCalcBar,
+  type useMktExcelSelection,
+} from '@/components/common/MktSpreadsheetCalcBar';
+
+type SeoSpecTables = M03AdsSeoDashboardDto['seo']['tables'];
 
 export interface SeoContentTabSectionProps {
-  rows: NonNullable<M03SeoWorkspaceDto['tables']['content']>['rows'];
+  rows: NonNullable<SeoSpecTables['content']>['rows'];
   formatWorkflowStatus: (raw: string) => string;
   onScoreArticle: (articleId: number) => void;
 }
@@ -107,7 +112,7 @@ export function SeoContentTabSection({
 }
 
 export interface SeoDevicesCountriesSectionProps {
-  rows: NonNullable<M03SeoWorkspaceDto['tables']['deviceCountry']>;
+  rows: NonNullable<SeoSpecTables['deviceCountry']>;
 }
 
 export function SeoDevicesCountriesSection({ rows }: SeoDevicesCountriesSectionProps) {
@@ -202,15 +207,8 @@ export interface SeoPagesTabSectionProps {
   crossFilterQuery: string | null;
   onClearCrossFilterQuery: () => void;
   queryPageLinksCount: number;
-  pageRowsFiltered: M03SeoWorkspaceDto['tables']['pages']['rows'];
-  seoExcelCalc: {
-    excelMode: boolean;
-    toggleExcelMode: () => void;
-    stats: { count: number; sum: number; avg: number; min: number; max: number };
-    clearSelection: () => void;
-    toggleCell: (cellKey: string, label: string, val: number | null) => void;
-    cellClass: (cellKey: string) => string;
-  };
+  pageRowsFiltered: SeoSpecTables['pages']['rows'];
+  seoExcelCalc: ReturnType<typeof useMktExcelSelection>;
   onJumpToPageQueries: (pageKey: string) => void;
 }
 
