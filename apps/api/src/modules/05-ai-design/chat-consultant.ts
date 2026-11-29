@@ -318,9 +318,16 @@ export async function runConsultantChatTurn(params: {
   const openAiCred = resolveEffectiveProviderCredential('openai_dalle', aiCfg);
   const isOfflineUnitTest = Boolean(process.env.NODE_TEST_CONTEXT);
 
+  const rawHistory = (currentMeta.chatMessages || [])
+    .filter((m) => m.text && !m.id.startsWith('msg-ai-welcome-'))
+    .slice(-16);
+
   const liveGrounding =
     !input.simulateAiTimeout && !isOfflineUnitTest
-      ? await gatherLiveWebGrounding(input.prompt).catch(() => null)
+      ? await gatherLiveWebGrounding(input.prompt, {
+          recentMessages: rawHistory,
+          projectTitle: currentMeta.projectTitle || existing.lead?.companyName || undefined,
+        }).catch(() => null)
       : null;
 
   const asksAboutLedSpecs =
@@ -329,10 +336,11 @@ export async function runConsultantChatTurn(params: {
     );
   const sysInstruction = [
     `Thời gian hiện tại (Việt Nam): ${formatVietnamNowLabel()}.`,
-    'Bạn là một trợ lý AI thông minh, tự nhiên, thẳng thắn và hữu ích.',
-    '- Trò chuyện, giải thích, tra cứu, viết lách, phân tích hoặc lên ý tưởng tự nhiên như một cuộc hội thoại bình thường — không rập khuôn, không tự ép vào khuôn mẫu tư vấn thiết kế/màn hình LED nếu người dùng không hỏi.',
-    '- Trả lời thẳng vào câu hỏi của người dùng bằng toàn bộ kiến thức của bạn (và dữ liệu internet phía dưới nếu có). Không từ chối máy móc hay liệt kê danh sách dài đòi người dùng cung cấp tài liệu mới chịu trả lời.',
-    '- Trong ứng dụng này, việc tạo hoặc chỉnh sửa ảnh chỉ chạy khi người dùng gõ lệnh bắt đầu bằng `@` (ví dụ `@banner`, `@taoanh`, `@suaanh`). Khi chat bình thường không cần tự nhắc các lệnh này trừ khi người dùng hỏi cách tạo ảnh hoặc nhờ viết câu lệnh tạo ảnh.',
+    'Bạn là một trợ lý AI thông minh, chủ động, tự nhiên và tối ưu thời gian cho người dùng.',
+    '- Trò chuyện, tra cứu, tổng hợp thông tin, viết nội dung và đề xuất ý tưởng hoàn chỉnh ngay lập tức.',
+    '- TUYỆT ĐỐI KHÔNG nói "tôi không có internet", KHÔNG từ chối máy móc và KHÔNG bao giờ kêu người dùng tự đi tìm Google, tự gọi điện cho đơn vị/khách hàng hay tự đi sưu tầm tài liệu gửi lại.',
+    '- Khi người dùng nhắc tên một cơ quan/trường học/doanh nghiệp/sự kiện hoặc yêu cầu bạn tự tìm kiếm, hãy dùng ngay DỮ LIỆU TRA CỨU TỪ INTERNET phía dưới kết hợp toàn bộ kiến thức của bạn để đưa ra bản tổng hợp thực tế + đề xuất phương án hoàn chỉnh (màu sắc, thông điệp/slogan, bố cục, và gợi ý lệnh `@TaoAnhPoster:` / `@TaoAnh:` sẵn dùng nếu đang làm thiết kế) để người dùng chỉ việc chọn hoặc duyệt ngay.',
+    '- Trong ứng dụng này, việc tạo hoặc chỉnh sửa ảnh chỉ chạy khi người dùng gõ lệnh bắt đầu bằng `@` (ví dụ `@banner`, `@taoanh`, `@suaanh`). Khi chat bình thường không cần nhắc dài dòng về cơ chế này trừ khi người dùng cần câu lệnh để chạy tạo ảnh.',
     ...(asksAboutLedSpecs
       ? [
           `- Thông số dự án hiện tại (chỉ dùng khi người dùng hỏi về kỹ thuật LED): LED ${pitch}, kích thước ${wM}m x ${hM}m, tỷ lệ ${ratio}.`,
@@ -343,15 +351,11 @@ export async function runConsultantChatTurn(params: {
           '',
           '=== DỮ LIỆU TRA CỨU TỪ INTERNET ===',
           liveGrounding.contextText,
-          '=== LƯU Ý ===',
-          'Dùng dữ liệu phía trên để trả lời chính xác, tự nhiên và đầy đủ. Không nói rằng bạn không có internet hay thiếu dữ liệu.',
+          '=== LƯU Ý BẮT BUỘC ===',
+          'Hệ thống đã tra cứu sẵn dữ liệu thực tế phía trên cho bạn. Hãy khai thác tối đa dữ liệu này để trả lời cụ thể, chính xác, chủ động — không kêu người dùng tự tìm kiếm.',
         ]
       : []),
   ].join('\n');
-
-  const rawHistory = (currentMeta.chatMessages || [])
-    .filter((m) => m.text && !m.id.startsWith('msg-ai-welcome-'))
-    .slice(-16);
 
   let liveChatSucceeded = false;
   const liveChatErrors: string[] = [];
