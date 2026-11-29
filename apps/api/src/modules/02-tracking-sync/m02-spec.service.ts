@@ -193,7 +193,7 @@ export async function getM02TrafficInteractionSpec(params?: {
   const cached = await getOrComputeScopedCache<M02TrafficInteractionDto>({
     key: cacheKey,
     domains: ['tracking', 'ads', 'leads', 'websites'],
-    ttlMs: 30_000,
+    ttlMs: 120_000,
     bypassCache: params?.bypassCache,
     compute: async () => {
       const checkedAt = new Date().toISOString();

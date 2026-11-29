@@ -815,7 +815,7 @@ export async function getTrackingDashboardData(
   const cacheResult = await getOrComputeScopedCache<TrackingDashboardDto>({
     key: `tracking-default:${dateFilter?.preset || `${periodDays}D`}:${cutoffDateStr}:${todayStr}`,
     domains: ['tracking', 'leads', 'ads', 'websites'],
-    ttlMs: 30_000,
+    ttlMs: 120_000,
     compute: async () => {
       const [
         leads,
