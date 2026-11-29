@@ -21,7 +21,7 @@ export interface StudioTopToolbarProps {
   showProjectsPanel: boolean;
   onToggleProjectsPanel: () => void;
   currentProject: DesignRequestItemDto | null;
-  activeWorkspaceArea: 'perspective' | 'specs';
+  activeWorkspaceArea: 'perspective' | 'specs' | 'assistant';
   onToggleSpecsArea: () => void;
   tabletDrawerOpen: boolean;
   onToggleTabletDrawer: () => void;
