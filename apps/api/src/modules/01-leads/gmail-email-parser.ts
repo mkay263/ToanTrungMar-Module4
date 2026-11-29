@@ -1,12 +1,17 @@
-import { normalizeVietnamPhone } from '@toantrung/contracts';
-
-export interface GmailMimePart {
-  mimeType?: string;
-  filename?: string;
-  body?: { data?: string; size?: number; attachmentId?: string };
-  parts?: GmailMimePart[];
-  headers?: Array<{ name?: string; value?: string }>;
-}
+import {
+  findProvinceEntry,
+  inferAreaTypeFromProvince,
+} from '@toantrung/contracts';
+import { normalizeVietnamPhone } from './lead-catalog-and-helpers';
+import {
+  parseStructuredFormEmailBody as parseStructuredFormEmailBodyCore,
+  type ParsedStructuredFormEmail,
+} from './gmail-form-parser';
+import {
+  AUTOMATED_SENDER_PATTERNS,
+  FREE_EMAIL_DOMAINS,
+  LEAD_KEYWORDS,
+} from './gmail-sync.service';
 
 export function parseEmailAddressHeader(fromHeader: string): {
   contactName: string | null;
@@ -95,7 +100,7 @@ function stripHtmlTags(html: string): string {
     .trim();
 }
 
-interface GmailMimePart {
+export interface GmailMimePart {
   mimeType?: string;
   body?: { data?: string };
   parts?: GmailMimePart[];
@@ -272,11 +277,4 @@ export function getHeaderValue(
   const target = name.toLowerCase();
   return headers.find((h) => (h.name || '').toLowerCase() === target)?.value || '';
 }
-
-const globalForGmailSync = globalThis as typeof globalThis & {
-  __gmailSyncInFlight?: Promise<GmailSyncRunResult> | null;
-  __gmailAutoSyncPollerStarted?: boolean;
-  __gmailLastAutoAttemptMs?: number;
-  __gmailPollRunning?: boolean;
-};
 
