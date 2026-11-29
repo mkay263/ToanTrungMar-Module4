@@ -4,13 +4,14 @@ import type React from 'react';
 import { useMemo } from 'react';
 import {
   PIPELINE_STATUS_LABELS,
-  type LeadAttachmentType,
   type LeadItemDto,
   type PipelineStatus,
   type SalesAssigneeOptionDto,
   type SessionUserDto,
 } from '@toantrung/contracts';
 import { apiRequest } from '@/core/http/client';
+
+export type LeadAttachmentCategory = 'site_photo' | 'customer_drawing_doc' | 'other';
 
 export interface UseLeadsSecondaryActionsParams {
   user: SessionUserDto | null;
@@ -25,26 +26,25 @@ export interface UseLeadsSecondaryActionsParams {
   };
   attachmentFiles: File[];
   attachmentFile: File | null;
-  attachmentType: LeadAttachmentType;
-  attachmentCaption: string;
+  attachmentType: LeadAttachmentCategory;
+  attachmentInputRef: React.RefObject<HTMLInputElement | null>;
   setAttachmentFile: (f: File | null) => void;
   setAttachmentFiles: (f: File[]) => void;
-  setAttachmentCaption: (s: string) => void;
-  editAttachmentName: string;
-  editAttachmentType: LeadAttachmentType;
-  editAttachmentCaption: string;
+  editingAttachmentId: number | null;
+  editingAttachmentName: string;
+  editingAttachmentType: LeadAttachmentCategory;
+  editingAttachmentReplaceFile: File | null;
   setEditingAttachmentId: (id: number | null) => void;
+  setEditingAttachmentReplaceFile: (f: File | null) => void;
+  reassignCategory: string;
+  isReceivingLeads: boolean;
+  setIsReceivingLeads: React.Dispatch<React.SetStateAction<boolean>>;
+  setQuickReminderNotes: React.Dispatch<React.SetStateAction<Record<number, string>>>;
   setSubmitting: (b: boolean) => void;
   setErrorMsg: (s: string | null) => void;
   setFeedbackMsg: (s: string | null) => void;
   fetchLeads: () => Promise<void>;
   setSalesOptions: React.Dispatch<React.SetStateAction<SalesAssigneeOptionDto[]>>;
-  myReceivingStatus: boolean;
-  reassignSalesSearch: string;
-  setNudgingLeadId: (id: number | null) => void;
-  setBatchNudgeBusyKey: (k: string | null) => void;
-  setBatchNudgeFeedback: (s: string | null) => void;
-  setReminderAcknowledgedMap: React.Dispatch<React.SetStateAction<Record<number, string>>>;
   setSelectedLeadId: (id: number | null) => void;
 }
 
@@ -58,25 +58,24 @@ export function useLeadsSecondaryActions(params: UseLeadsSecondaryActionsParams)
     attachmentFiles,
     attachmentFile,
     attachmentType,
-    attachmentCaption,
+    attachmentInputRef,
     setAttachmentFile,
     setAttachmentFiles,
-    setAttachmentCaption,
-    editAttachmentName,
-    editAttachmentType,
-    editAttachmentCaption,
+    editingAttachmentId,
+    editingAttachmentName,
+    editingAttachmentType,
+    editingAttachmentReplaceFile,
     setEditingAttachmentId,
+    setEditingAttachmentReplaceFile,
+    reassignCategory,
+    isReceivingLeads,
+    setIsReceivingLeads,
+    setQuickReminderNotes,
     setSubmitting,
     setErrorMsg,
     setFeedbackMsg,
     fetchLeads,
     setSalesOptions,
-    myReceivingStatus,
-    reassignSalesSearch,
-    setNudgingLeadId,
-    setBatchNudgeBusyKey,
-    setBatchNudgeFeedback,
-    setReminderAcknowledgedMap,
     setSelectedLeadId,
   } = params;
 
