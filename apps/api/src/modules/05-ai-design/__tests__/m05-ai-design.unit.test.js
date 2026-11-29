@@ -752,10 +752,13 @@ test('M05-20: FinOps image generation sends quality=low in draft mode (never har
 });
 
 test('M05-21: M05 Studio defaults canvas to fit_image + contain (no cropped banner text) and 1024px eco image downscaling', () => {
-  const workspaceSrc = fs.readFileSync(
-    path.join(V2_ROOT, 'apps/web/src/modules/05-ai-design/AiDesignWorkspace.tsx'),
-    'utf8',
-  );
+  const workspaceSrc = [
+    'apps/web/src/modules/05-ai-design/AiDesignWorkspace.tsx',
+    'apps/web/src/modules/05-ai-design/hooks/useStudioLayoutControls.ts',
+    'apps/web/src/modules/05-ai-design/hooks/useStudioProjectAndPhotoActions.ts',
+  ]
+    .map((rel) => fs.readFileSync(path.join(V2_ROOT, rel), 'utf8'))
+    .join('\n');
   const stageSrc = fs.readFileSync(
     path.join(V2_ROOT, 'apps/web/src/modules/05-ai-design/StudioCanvasStage.tsx'),
     'utf8',
