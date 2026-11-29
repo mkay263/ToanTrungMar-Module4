@@ -128,11 +128,11 @@ export async function POST(req: Request) {
     bumpDomainRevisions(['ads', 'seo_articles', 'reports', 'tracking'], 'generate_seo_draft');
     return jsonSuccess({ id: article.id, title: article.title }, 201);
   } catch (err) {
-    return jsonError(
-      'SEO_ACTION_FAILED',
-      err instanceof Error ? err.message : 'Thao tác SEO thất bại.',
-      400,
-    );
+    const msg = err instanceof Error ? err.message : 'Thao tác SEO thất bại.';
+    if (/chỉ có quyền xem|không có quyền|không được phép|chỉ được phép|read-only/i.test(msg)) {
+      return jsonError('FORBIDDEN_PERMISSION', msg, 403);
+    }
+    return jsonError('SEO_ACTION_FAILED', msg, 400);
   }
 }
 
