@@ -1240,25 +1240,47 @@ export function ReportsWorkspace() {
                       </div>
                     </Link>
 
-                    <Link
-                      href={trackingAdsHref}
-                      className="group rounded-[14px] border border-slate-200 bg-white p-4 shadow-xs hover:border-blue-300 transition block"
-                    >
-                      <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-                        <span>CPL quảng cáo hợp lệ</span>
-                        <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-700" />
-                      </div>
-                      <div className="mt-1.5 text-2xl font-bold text-blue-700 tabular-nums">
-                        {data.metrics.costPerValidAdLead !== null
-                          ? formatVnd(data.metrics.costPerValidAdLead)
-                          : 'Chưa đủ dữ liệu'}
-                      </div>
-                      <div className="mt-1 text-xs text-slate-500">
-                        {showPrevPeriod && data.metrics.costPerValidAdLead !== null
-                          ? `${cplComp.label} · ${activeValidAdLeadCount} Lead Ads`
-                          : `Trên ${activeValidAdLeadCount} Lead từ quảng cáo`}
-                      </div>
-                    </Link>
+                    {(() => {
+                      const strictCpl = data.metrics.costPerValidAdLead;
+                      const adCostVal = data.metrics.attributedAdCost ?? data.metrics.adCost ?? null;
+                      const blendedCpl =
+                        strictCpl === null &&
+                        adCostVal !== null &&
+                        adCostVal > 0 &&
+                        data.metrics.validLeadCount > 0
+                          ? Math.round(adCostVal / data.metrics.validLeadCount)
+                          : null;
+                      const isBlendedFallback = strictCpl === null && blendedCpl !== null;
+                      return (
+                        <Link
+                          href={trackingAdsHref}
+                          className="group rounded-[14px] border border-slate-200 bg-white p-4 shadow-xs hover:border-blue-300 transition block"
+                        >
+                          <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                            <span>
+                              {isBlendedFallback
+                                ? 'CPL tạm tính (Ads / Tổng Lead)'
+                                : 'CPL quảng cáo hợp lệ'}
+                            </span>
+                            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-blue-700" />
+                          </div>
+                          <div className="mt-1.5 text-2xl font-bold text-blue-700 tabular-nums">
+                            {strictCpl !== null
+                              ? formatVnd(strictCpl)
+                              : blendedCpl !== null
+                                ? formatVnd(blendedCpl)
+                                : 'Chưa đủ dữ liệu'}
+                          </div>
+                          <div className="mt-1 text-xs text-slate-500">
+                            {showPrevPeriod && strictCpl !== null
+                              ? `${cplComp.label} · ${activeValidAdLeadCount} Lead Ads`
+                              : isBlendedFallback
+                                ? `Trên ${data.metrics.validLeadCount} Lead hợp lệ · ${activeValidAdLeadCount} Lead gắn UTM/Ads`
+                                : `Trên ${activeValidAdLeadCount} Lead từ quảng cáo`}
+                          </div>
+                        </Link>
+                      );
+                    })()}
 
                     <Link
                       href={buildLeadsDrilldownHref({ status: 'won' })}
