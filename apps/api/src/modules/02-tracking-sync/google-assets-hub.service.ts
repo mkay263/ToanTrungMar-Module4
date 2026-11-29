@@ -1,6 +1,6 @@
 import { prisma } from '@toantrung/database';
 import type { GoogleAssetsHubDto } from '@toantrung/contracts';
-import { getCanonicalDateRange } from '../../core/reporting-dates';
+import { countInclusiveCalendarDays, getCanonicalDateRange } from '../../core/reporting-dates';
 import {
   ALLOWED_COMPANY_GA4_PROPERTY_IDS,
   ALLOWED_COMPANY_GSC_SITES,
