@@ -3,6 +3,7 @@ import {
   hasBaPermission,
   type SessionUserDto,
 } from '@toantrung/contracts';
+import { getOrComputeScopedCache } from '../../core/cache/server-data-cache';
 import { shouldAnonymizeLeadForRole } from '../01-leads/service';
 
 export type HandoverSlaLevel = 'normal' | 'warning' | 'overdue';
@@ -129,6 +130,11 @@ function formatCleanActorName(fullName?: string | null, actorRef?: string | null
 export async function getPersonalDashboardData(
   user: SessionUserDto,
 ): Promise<PersonalDashboardDto> {
+  const cached = await getOrComputeScopedCache<PersonalDashboardDto>({
+    key: `m04-personal:${user.id}:${user.roleCode}`,
+    domains: ['leads', 'design', 'notifications', 'auth'],
+    ttlMs: 120_000,
+    compute: async () => {
   const now = new Date();
   const nowMs = now.getTime();
   const vnToday = getVnDateYmd(now);
@@ -535,4 +541,7 @@ export async function getPersonalDashboardData(
     },
     recentActivities,
   };
+    },
+  });
+  return cached.data;
 }

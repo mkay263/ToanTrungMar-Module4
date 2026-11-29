@@ -298,7 +298,7 @@ export async function getM04ResultsReportSpec(
   const cacheResult = await getOrComputeScopedCache<M04ResultsReportDto>({
     key: `m04-spec:${user.roleCode === 'SALES' ? user.id : user.roleCode}:${anonymized ? 'anon' : 'full'}:${scope.websiteId}:${scope.preset}:${effectiveGranularity}:${scope.startDateStr}:${scope.endDateStr}:${params?.page || 1}:${params?.pageSize || 20}:${params?.detailPage || 1}:${params?.detailPageSize || 25}`,
     domains: ['reports', 'leads', 'tracking', 'ads', 'seo_articles', 'seo_reports', 'design', 'websites', 'auth'],
-    ttlMs: 30_000,
+    ttlMs: 120_000,
     bypassCache: params?.bypassCache,
     compute: async () => {
       const checkedAt = new Date().toISOString();
