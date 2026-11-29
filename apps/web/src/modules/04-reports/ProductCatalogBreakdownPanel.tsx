@@ -21,13 +21,6 @@ interface ProductCatalogBreakdownPanelProps {
 
 type CategoryTabKey = 'all' | 'led_screen' | 'electronic_board' | 'other';
 
-const CATEGORY_TABS: Array<{ key: CategoryTabKey; label: string }> = [
-  { key: 'all', label: 'Tất cả (25 SP)' },
-  { key: 'led_screen', label: 'Màn hình LED (8)' },
-  { key: 'electronic_board', label: 'Bảng điện tử (12)' },
-  { key: 'other', label: 'Nhu cầu khác (5)' },
-];
-
 export function ProductCatalogBreakdownPanel({
   catalogRows,
   categorySummaries,
@@ -57,6 +50,19 @@ export function ProductCatalogBreakdownPanel({
     () => catalogRows.find((r) => r.isUnclassifiedProduct) || null,
     [catalogRows],
   );
+
+  const totalCatalogCount = classifiedRows.length;
+  const categoryTabs = useMemo<Array<{ key: CategoryTabKey; label: string }>>(() => {
+    const ledCount = classifiedRows.filter((r) => r.categoryGroup === 'led_screen').length;
+    const boardCount = classifiedRows.filter((r) => r.categoryGroup === 'electronic_board').length;
+    const otherCount = classifiedRows.filter((r) => r.categoryGroup === 'other').length;
+    return [
+      { key: 'all', label: `Tất cả (${totalCatalogCount} SP)` },
+      { key: 'led_screen', label: `Màn hình LED (${ledCount})` },
+      { key: 'electronic_board', label: `Bảng điện tử (${boardCount})` },
+      { key: 'other', label: `Nhu cầu khác (${otherCount})` },
+    ];
+  }, [classifiedRows, totalCatalogCount]);
 
   const visibleCatalogRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -105,13 +111,13 @@ export function ProductCatalogBreakdownPanel({
 
   const handleCatTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
     let nextIdx: number | null = null;
-    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % CATEGORY_TABS.length;
-    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + CATEGORY_TABS.length) % CATEGORY_TABS.length;
+    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % categoryTabs.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + categoryTabs.length) % categoryTabs.length;
     else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = CATEGORY_TABS.length - 1;
+    else if (e.key === 'End') nextIdx = categoryTabs.length - 1;
     if (nextIdx !== null) {
       e.preventDefault();
-      const target = CATEGORY_TABS[nextIdx];
+      const target = categoryTabs[nextIdx];
       setActiveCat(target.key);
       tabRefs.current[target.key]?.focus();
     }
@@ -179,7 +185,7 @@ export function ProductCatalogBreakdownPanel({
               <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
               <span>
                 Có <strong>{unclassifiedRow.leadCount}</strong> Lead chưa gắn mã sản phẩm trên{' '}
-                <code className="font-mono">lead_products</code> — được tách riêng để số liệu 25 mặt hàng chính xác tuyệt đối.
+                <code className="font-mono">lead_products</code> — được tách riêng để số liệu {totalCatalogCount} mặt hàng chính xác tuyệt đối.
               </span>
             </div>
             <div className="flex items-center gap-3">
@@ -240,7 +246,7 @@ export function ProductCatalogBreakdownPanel({
               <Package className="w-4 h-4 text-[#1553A2]" aria-hidden="true" />
               <div>
                 <h2 className="text-sm font-bold text-[#0F172A]">
-                  Chi tiết đủ 25 Mặt hàng Toàn Trung ({visibleCatalogRows.length} mã đang hiển thị)
+                  Chi tiết đủ {totalCatalogCount} Mặt hàng Toàn Trung ({visibleCatalogRows.length} mã đang hiển thị)
                 </h2>
                 {multiProductNote && (
                   <p className="text-xs text-slate-500">{multiProductNote}</p>
@@ -278,7 +284,7 @@ export function ProductCatalogBreakdownPanel({
             aria-label="Lọc theo nhóm mặt hàng Toàn Trung"
             className="flex flex-nowrap overflow-x-auto gap-1 border-b border-slate-200 -mb-3"
           >
-            {CATEGORY_TABS.map((tab, idx) => {
+            {categoryTabs.map((tab, idx) => {
               const selected = activeCat === tab.key;
               return (
                 <button
@@ -306,7 +312,7 @@ export function ProductCatalogBreakdownPanel({
         </div>
 
         <MktSpreadsheetCalcBar
-          title={`Kiểm toán 25 mặt hàng Toàn Trung`}
+          title={`Kiểm toán ${totalCatalogCount} mặt hàng Toàn Trung`}
           excelMode={calc.excelMode}
           onToggleExcelMode={calc.toggleExcelMode}
           stats={calc.stats}
@@ -321,7 +327,7 @@ export function ProductCatalogBreakdownPanel({
         >
           <table className="w-full text-xs text-left tabular-nums border-separate border-spacing-0 [&_td]:border-r [&_td]:border-b [&_td]:border-slate-200/80 [&_th]:border-r [&_th]:border-b [&_th]:border-slate-200">
             <caption id={captionId} className="sr-only">
-              Bảng phân tích chi tiết 25 mặt hàng Toàn Trung theo trạng thái báo giá và tỷ lệ chốt
+              Bảng phân tích chi tiết {totalCatalogCount} mặt hàng Toàn Trung theo trạng thái báo giá và tỷ lệ chốt
             </caption>
             <thead className="sticky top-0 z-10 bg-slate-100 text-slate-700 uppercase">
               <tr>
