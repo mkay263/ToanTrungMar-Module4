@@ -36,22 +36,90 @@ import {
 import { apiRequest, prefetchApiCache } from '../http/client';
 import { publishDataSync, subscribeDataSync } from '../http/data-sync-bus';
 import { useSession } from '../session/SessionContext';
+import { readCurrentDashboardScope } from '../dashboard/useDashboardScope';
 import { formatCompactLeadCode } from '@/modules/01-leads/leads-helpers';
 import { SectionErrorBoundary } from '../components/common/WorkspaceFaultIsolation';
 
-const ROUTE_API_PREFETCH_MAP: Record<string, string> = {
-  '/leads': '/api/v1/leads?includeSpam=true',
-  '/design': '/api/v1/design',
-  '/reports': '/api/v1/reports?preset=30d',
-  '/tracking': '/api/v1/tracking?preset=30d',
-  '/ads': '/api/v1/ads?preset=30d',
-  '/dashboard': '/api/v1/reports?preset=30d',
-};
+function appendCustomScopeParams(
+  qs: URLSearchParams,
+  scope: { preset: string; from: string; to: string },
+): void {
+  if (scope.preset === 'CUSTOM' && scope.from && scope.to) {
+    qs.set('from', scope.from);
+    qs.set('to', scope.to);
+  }
+}
 
 function prefetchRouteApiData(href: string): void {
-  const apiPath = ROUTE_API_PREFETCH_MAP[href];
-  if (apiPath) {
-    prefetchApiCache(apiPath);
+  const scope = readCurrentDashboardScope();
+  const preset = scope.preset || '7D';
+  const websiteId = scope.websiteId || 'all';
+
+  if (href === '/dashboard') {
+    const qs = new URLSearchParams({
+      websiteId: 'all',
+      preset,
+      compact: '1',
+    });
+    appendCustomScopeParams(qs, scope);
+    prefetchApiCache(`/api/v1/reports?${qs.toString()}`);
+    prefetchApiCache('/api/v1/dashboard/personal');
+    return;
+  }
+
+  if (href === '/leads') {
+    prefetchApiCache('/api/v1/leads?includeSpam=true');
+    return;
+  }
+
+  if (href === '/tracking') {
+    const qs = new URLSearchParams({
+      view: 'spec',
+      websiteId,
+      preset,
+      page: '1',
+      pageSize: '60',
+      adsPage: '1',
+      adsPageSize: '100',
+      adsScope: 'all',
+    });
+    appendCustomScopeParams(qs, scope);
+    prefetchApiCache(`/api/v1/tracking?${qs.toString()}`);
+    return;
+  }
+
+  if (href === '/ads') {
+    const qs = new URLSearchParams({
+      view: 'spec',
+      websiteId,
+      preset,
+      page: '1',
+      pageSize: '60',
+      contentPage: '1',
+      minImpr: '30',
+      maxCtr: '3',
+    });
+    appendCustomScopeParams(qs, scope);
+    prefetchApiCache(`/api/v1/ads?${qs.toString()}`);
+    return;
+  }
+
+  if (href === '/reports') {
+    const qs = new URLSearchParams({
+      view: 'spec',
+      websiteId,
+      preset,
+      granularity: 'day',
+      pendingPage: '1',
+      pageSize: '20',
+    });
+    appendCustomScopeParams(qs, scope);
+    prefetchApiCache(`/api/v1/reports?${qs.toString()}`);
+    return;
+  }
+
+  if (href === '/design') {
+    prefetchApiCache('/api/v1/design');
   }
 }
 
