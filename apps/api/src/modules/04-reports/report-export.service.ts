@@ -1,11 +1,12 @@
-import { prisma } from '@toantrung/database';
 import {
-  PIPELINE_STATUS_LABELS,
   type SessionUserDto,
 } from '@toantrung/contracts';
-import { logAuditEvent } from '../../core/audit/audit.service';
-import { buildStandardXlsxBuffer } from '../../core/export/xlsx-builder';
-import { buildGenuineDocxArchive } from './docx-builder';
+import {
+  buildStandardXlsxBuffer,
+  sanitizeForFormulaInjection,
+} from '../../core/export/xlsx-builder';
+import { formatVietnamDateTime } from '../../core/reporting-dates';
+import { getM04ResultsReportSpec } from './m04-spec.service';
 import { getScopedReportsDashboard } from './service';
 
 function escapeCsvCell(val: string | number): string {
