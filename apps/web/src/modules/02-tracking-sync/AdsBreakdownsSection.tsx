@@ -5,7 +5,7 @@ import Link from 'next/link';
 import type { M02TrafficInteractionDto } from '@toantrung/contracts';
 
 export interface AdsBreakdownsSectionProps {
-  ads: M02TrafficInteractionDto['googleAds'] | null | undefined;
+  ads: M02TrafficInteractionDto['ads'] | null | undefined;
   searchTerm: string;
   refreshing: boolean;
   onReloadManual: () => void;
