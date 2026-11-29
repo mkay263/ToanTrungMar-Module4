@@ -441,7 +441,7 @@ export async function listLeadsForUser(
   const cachedList = await getOrComputeScopedCache({
     key: `m01-leads:${filterKey}`,
     domains: ['leads', 'design', 'auth'],
-    ttlMs: 15_000,
+    ttlMs: 120_000,
     bypassCache: filters?.bypassCache,
     compute: async () => {
       const [rows, totalCount, { products, salesOptions }, alertRows, gmailCfgRow] = await Promise.all([
