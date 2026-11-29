@@ -21,7 +21,7 @@ export const CATEGORY_GROUP_LABELS: Record<M04ProductCategoryGroup, string> = {
   unclassified: 'Chưa gắn mã sản phẩm',
 };
 
-const GRANULARITY_LABELS: Record<M04ReportGranularity, string> = {
+export const GRANULARITY_LABELS: Record<M04ReportGranularity, string> = {
   day: 'Theo Ngày',
   week: 'Theo Tuần',
   month: 'Theo Tháng',
