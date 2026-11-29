@@ -90,10 +90,12 @@ test('B1-03 (ERR-07): getClientIp resists spoofed leftmost X-Forwarded-For heade
 });
 
 test('B1-04 (ERR-06): CSV export sanitizes formula injection payloads', () => {
-  const reportsSrc = fs.readFileSync(
-    path.join(REPO_ROOT, 'apps/api/src/modules/04-reports/service.ts'),
-    'utf8',
-  );
+  const reportsDir = path.join(REPO_ROOT, 'apps/api/src/modules/04-reports');
+  const reportsSrc = ['service.ts', 'report-export.service.ts']
+    .map((f) => path.join(reportsDir, f))
+    .filter((p) => fs.existsSync(p))
+    .map((p) => fs.readFileSync(p, 'utf8'))
+    .join('\n');
   assert.ok(
     reportsSrc.includes('sanitizeForFormulaInjection') && reportsSrc.includes('function escapeCsvCell'),
     'escapeCsvCell must call sanitizeForFormulaInjection',
