@@ -1,11 +1,11 @@
-import {
-  sanitizeLandingPageUrl,
-  type DataFreshnessState,
-  type M02AdsSectionDto,
-  type M02CampaignRowDto,
-  type M02LandingPageCategoryKey,
+import type {
+  DataFreshnessState,
+  M02AdsSectionDto,
+  M02CampaignRowDto,
+  M02LandingPageCategoryKey,
+  WebsiteConfigItemDto,
 } from '@toantrung/contracts';
-import { paginateArray } from '../../core/website-catalog';
+import { paginateArray, sanitizeLandingPageUrl } from '../../core/website-catalog';
 
 export function mapGa4ChannelGroup(rawChannelGroup: string): {
   key: string;
@@ -331,7 +331,7 @@ export function buildM02ScopeFreshnessCoverage(params: {
     prevStartDateStr: string;
     prevEndDateStr: string;
     selectedWebsite: { domain: string } | null;
-    availableWebsites: Array<{ domain: string; ga4PropertyId?: string | null }>;
+    availableWebsites: WebsiteConfigItemDto[];
   };
   checkedAt: string;
   realLastSuccessAt: string | null;
