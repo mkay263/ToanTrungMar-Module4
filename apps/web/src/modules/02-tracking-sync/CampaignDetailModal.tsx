@@ -6,7 +6,7 @@ import type { M02CampaignRowDto, M02TrafficInteractionDto } from '@toantrung/con
 
 export interface CampaignDetailModalProps {
   campaign: M02CampaignRowDto | null;
-  ads: M02TrafficInteractionDto['googleAds'] | null | undefined;
+  ads: M02TrafficInteractionDto['ads'] | null | undefined;
   onClose: () => void;
 }
 
