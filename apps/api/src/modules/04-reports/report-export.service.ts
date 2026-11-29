@@ -1,3 +1,4 @@
+import { prisma } from '@toantrung/database';
 import {
   type SessionUserDto,
 } from '@toantrung/contracts';
