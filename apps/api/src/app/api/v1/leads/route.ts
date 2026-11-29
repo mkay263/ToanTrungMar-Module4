@@ -1,7 +1,7 @@
 import { CreateManualLeadSchema } from '@toantrung/contracts';
 import { prisma } from '@toantrung/database';
 import { enforceMutationRateLimit, jsonError, jsonSuccess } from '../../../../core/http';
-import { bumpDomainRevisions } from '../../../../core/cache/server-data-cache';
+import { bumpDomainRevisions, getOrComputeScopedCache } from '../../../../core/cache/server-data-cache';
 import {
   requireAuthenticatedSession,
   requirePermissionSession,
@@ -49,7 +49,7 @@ export async function GET(req: Request) {
     const page = pageParam ? Math.max(1, Number(pageParam) || 1) : undefined;
     const pageSize = pageSizeParam ? Math.max(1, Number(pageSizeParam) || 50) : undefined;
 
-    const [payload, currentUserRecord] = await Promise.all([
+    const [payload, receivingCache] = await Promise.all([
       listLeadsForUser(auth.user, {
         status,
         sourceWebsite,
@@ -66,15 +66,23 @@ export async function GET(req: Request) {
         page,
         pageSize,
       }),
-      prisma.user.findUnique({
-        where: { id: auth.user.id },
-        select: { isReceivingLeads: true },
+      getOrComputeScopedCache({
+        key: `m01-user-receiving:${auth.user.id}`,
+        domains: ['auth', 'leads'],
+        ttlMs: 120_000,
+        compute: async () => {
+          const rec = await prisma.user.findUnique({
+            where: { id: auth.user.id },
+            select: { isReceivingLeads: true },
+          });
+          return rec?.isReceivingLeads ?? true;
+        },
       }),
     ]);
 
     return jsonSuccess({
       ...payload,
-      isReceivingLeads: currentUserRecord?.isReceivingLeads ?? true,
+      isReceivingLeads: receivingCache.data,
     });
   } catch (err) {
     return jsonError(

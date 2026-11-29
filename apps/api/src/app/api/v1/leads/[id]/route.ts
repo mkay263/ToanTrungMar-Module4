@@ -302,11 +302,11 @@ export async function PATCH(
     if (err instanceof ConcurrencyConflictError) {
       return jsonError('CONCURRENCY_CONFLICT', err.message, 409);
     }
-    return jsonError(
-      'LEAD_UPDATE_FAILED',
-      err instanceof Error ? err.message : 'Không thể cập nhật hồ sơ Lead.',
-      400,
-    );
+    const msg = err instanceof Error ? err.message : 'Không thể cập nhật hồ sơ Lead.';
+    if (/chỉ được phép thao tác|không có quyền|không được phép/i.test(msg)) {
+      return jsonError('FORBIDDEN_PERMISSION', msg, 403);
+    }
+    return jsonError('LEAD_UPDATE_FAILED', msg, 400);
   }
 }
 
