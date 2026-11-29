@@ -96,7 +96,10 @@ const LeadRiskAndFraudModals = dynamic(
 );
 import { LeadSummaryAndRemindersBar } from './LeadSummaryAndRemindersBar';
 import { LeadListAndKanbanView } from './LeadListAndKanbanView';
-import { LeadDetailModal } from './LeadDetailModal';
+const LeadDetailModal = dynamic(
+  () => import('./LeadDetailModal').then((m) => m.LeadDetailModal),
+  { ssr: false },
+);
 
 import {
   B2B_HORIZON_OPTIONS,
