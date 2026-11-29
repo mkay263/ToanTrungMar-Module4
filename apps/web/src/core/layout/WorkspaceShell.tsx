@@ -115,6 +115,13 @@ function prefetchRouteApiData(href: string): void {
     });
     appendCustomScopeParams(qs, scope);
     prefetchApiCache(`/api/v1/reports?${qs.toString()}`);
+
+    const legacyQs = new URLSearchParams({
+      websiteId,
+      preset,
+    });
+    appendCustomScopeParams(legacyQs, scope);
+    prefetchApiCache(`/api/v1/reports?${legacyQs.toString()}`);
     return;
   }
 
@@ -300,6 +307,42 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
     });
     return () => unsub();
   }, [user, fetchIncomingHandovers]);
+
+  // Background Idle Pre-Warmer: warm Next.js route chunks + primary API data for all permitted tabs
+  // so clicking between Tổng quan / Lead / Chiến dịch / Từ khóa & SEO / Báo cáo / Thiết kế AI opens in 0ms.
+  useEffect(() => {
+    if (!user || typeof window === 'undefined') return;
+    const candidateRoutes = ['/dashboard', '/leads', '/tracking', '/ads', '/reports', '/design'].filter((href) => {
+      const reqPerm = ROUTE_REQUIRED_PERMISSION[href];
+      return !reqPerm || hasBaPermission(user.roleCode, reqPerm);
+    });
+
+    let timers: number[] = [];
+    const scheduleWarmup = (initialDelayMs: number) => {
+      for (const id of timers) window.clearTimeout(id);
+      timers = [];
+      const targets = candidateRoutes.filter(
+        (href) => !(pathname === href || pathname.startsWith(`${href}/`)),
+      );
+      targets.forEach((href, idx) => {
+        const timerId = window.setTimeout(() => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+          router.prefetch(href);
+          prefetchRouteApiData(href);
+        }, initialDelayMs + idx * 220);
+        timers.push(timerId);
+      });
+    };
+
+    scheduleWarmup(450);
+
+    const onScopeChange = () => scheduleWarmup(500);
+    window.addEventListener('tt-dashboard-scope-change', onScopeChange);
+    return () => {
+      for (const id of timers) window.clearTimeout(id);
+      window.removeEventListener('tt-dashboard-scope-change', onScopeChange);
+    };
+  }, [user, pathname, router]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -727,6 +770,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                   prefetch={true}
                   onMouseEnter={() => prefetchRouteApiData(item.href)}
                   onFocus={() => prefetchRouteApiData(item.href)}
+                  onPointerDown={() => prefetchRouteApiData(item.href)}
                   aria-current={active ? 'page' : undefined}
                   className={`relative h-full inline-flex items-center px-1 group focus-visible:outline-none`}
                 >

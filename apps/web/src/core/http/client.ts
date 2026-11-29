@@ -22,6 +22,7 @@ interface CacheEntry {
   data: unknown;
   timestamp: number;
   vnDate: string;
+  stale?: boolean;
 }
 
 export interface PeekCacheEntryResult<T> {
@@ -30,9 +31,12 @@ export interface PeekCacheEntryResult<T> {
   isFresh: boolean;
 }
 
-const GET_CACHE_FRESH_TTL_MS = 90_000;
-const GET_CACHE_STALE_TTL_MS = 600_000;
+const GET_CACHE_FRESH_TTL_MS = 120_000;
+const GET_CACHE_STALE_TTL_MS = 1_800_000;
 const MAX_CACHE_ENTRIES = 150;
+const SESSION_CACHE_PREFIX = 'tt_apicache_v1::';
+const SESSION_CACHE_MAX_BYTES = 220_000;
+const SESSION_CACHE_MAX_KEYS = 20;
 
 const apiGetCache = new Map<string, CacheEntry>();
 const inflightGetRequests = new Map<string, Promise<unknown>>();
@@ -40,6 +44,79 @@ const cacheUpdateListeners = new Map<string, Set<(fresh: unknown) => void>>();
 
 let currentCacheUserScope = 'anon';
 let cacheEpoch = 1;
+
+function clearSessionApiCache(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const k = window.sessionStorage.key(i);
+      if (k && k.startsWith(SESSION_CACHE_PREFIX)) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.sessionStorage.removeItem(k);
+    }
+  } catch {
+    // ignore storage quota / privacy mode errors
+  }
+}
+
+function writeSessionCacheEntry(scopedKey: string, entry: CacheEntry): void {
+  if (typeof window === 'undefined' || currentCacheUserScope === 'anon') return;
+  try {
+    const raw = JSON.stringify(entry);
+    if (raw.length > SESSION_CACHE_MAX_BYTES) return;
+    const storageKey = `${SESSION_CACHE_PREFIX}${scopedKey}`;
+    window.sessionStorage.setItem(storageKey, raw);
+
+    // Enforce bounded sessionStorage key count (evict oldest by timestamp)
+    const allKeys: Array<{ key: string; ts: number }> = [];
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const k = window.sessionStorage.key(i);
+      if (k && k.startsWith(SESSION_CACHE_PREFIX)) {
+        try {
+          const parsed = JSON.parse(window.sessionStorage.getItem(k) || 'null') as { timestamp?: number } | null;
+          allKeys.push({ key: k, ts: parsed?.timestamp ?? 0 });
+        } catch {
+          allKeys.push({ key: k, ts: 0 });
+        }
+      }
+    }
+    if (allKeys.length > SESSION_CACHE_MAX_KEYS) {
+      allKeys.sort((a, b) => a.ts - b.ts);
+      const toEvict = allKeys.slice(0, allKeys.length - SESSION_CACHE_MAX_KEYS);
+      for (const item of toEvict) {
+        window.sessionStorage.removeItem(item.key);
+      }
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readSessionCacheEntry(scopedKey: string, vnDate: string): CacheEntry | null {
+  if (typeof window === 'undefined' || currentCacheUserScope === 'anon') return null;
+  try {
+    const storageKey = `${SESSION_CACHE_PREFIX}${scopedKey}`;
+    const raw = window.sessionStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CacheEntry | null;
+    if (!parsed || typeof parsed !== 'object' || parsed.vnDate !== vnDate) {
+      window.sessionStorage.removeItem(storageKey);
+      return null;
+    }
+    const age = Date.now() - (parsed.timestamp || 0);
+    if (age > GET_CACHE_STALE_TTL_MS) {
+      window.sessionStorage.removeItem(storageKey);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 export function getVietnamDateKeyClient(date: Date = new Date()): string {
   try {
@@ -67,8 +144,10 @@ function extractPathFromScopedKey(scopedKey: string): string {
 }
 
 function setLruCacheEntry(scopedKey: string, data: unknown, vnDate: string): void {
+  const entry: CacheEntry = { data, timestamp: Date.now(), vnDate, stale: false };
   apiGetCache.delete(scopedKey);
-  apiGetCache.set(scopedKey, { data, timestamp: Date.now(), vnDate });
+  apiGetCache.set(scopedKey, entry);
+  writeSessionCacheEntry(scopedKey, entry);
   while (apiGetCache.size > MAX_CACHE_ENTRIES) {
     const oldestKey = apiGetCache.keys().next().value;
     if (!oldestKey) break;
@@ -125,6 +204,9 @@ export function setApiCacheUserScope(userScopeKey: string | null): void {
     cacheEpoch += 1;
     apiGetCache.clear();
     inflightGetRequests.clear();
+    if (normalized === 'anon' || currentCacheUserScope !== 'anon') {
+      clearSessionApiCache();
+    }
     currentCacheUserScope = normalized;
   }
 }
@@ -133,15 +215,25 @@ export function clearAllApiCache(): void {
   cacheEpoch += 1;
   apiGetCache.clear();
   inflightGetRequests.clear();
+  clearSessionApiCache();
 }
 
 export function peekApiCacheEntry<T>(path: string): PeekCacheEntryResult<T> | null {
   const vnDate = getVietnamDateKeyClient();
   const scopedKey = buildScopedCacheKey(path, vnDate);
-  const entry = apiGetCache.get(scopedKey);
+  let entry = apiGetCache.get(scopedKey);
+  let hydratedFromSession = false;
+  if (!entry) {
+    const fromSession = readSessionCacheEntry(scopedKey, vnDate);
+    if (fromSession) {
+      entry = { ...fromSession, stale: true };
+      apiGetCache.set(scopedKey, entry);
+      hydratedFromSession = true;
+    }
+  }
   if (!entry) return null;
   const age = Date.now() - entry.timestamp;
-  if (entry.vnDate !== vnDate || age > GET_CACHE_STALE_TTL_MS) {
+  if (entry.vnDate !== vnDate || (!entry.stale && age > GET_CACHE_STALE_TTL_MS)) {
     apiGetCache.delete(scopedKey);
     return null;
   }
@@ -151,7 +243,7 @@ export function peekApiCacheEntry<T>(path: string): PeekCacheEntryResult<T> | nu
   return {
     data: entry.data as T,
     timestamp: entry.timestamp,
-    isFresh: age <= GET_CACHE_FRESH_TTL_MS,
+    isFresh: !hydratedFromSession && !entry.stale && age <= GET_CACHE_FRESH_TTL_MS,
   };
 }
 
@@ -183,12 +275,13 @@ export function invalidateApiCache(pathPrefix?: string): void {
   if (!pathPrefix) {
     apiGetCache.clear();
     inflightGetRequests.clear();
+    clearSessionApiCache();
     return;
   }
-  for (const key of Array.from(apiGetCache.keys())) {
+  for (const [key, entry] of Array.from(apiGetCache.entries())) {
     const p = extractPathFromScopedKey(key);
     if (p.startsWith(pathPrefix)) {
-      apiGetCache.delete(key);
+      apiGetCache.set(key, { ...entry, stale: true });
     }
   }
   for (const key of Array.from(inflightGetRequests.keys())) {
@@ -204,11 +297,12 @@ export function invalidateApiCacheByDomains(domains: SyncDomain[]): void {
   cacheEpoch += 1;
   const domainSet = new Set<SyncDomain>(domains);
 
-  for (const key of Array.from(apiGetCache.keys())) {
+  for (const [key, entry] of Array.from(apiGetCache.entries())) {
     const path = extractPathFromScopedKey(key);
     const deps = inferReadDependenciesForApiPath(path);
     if (deps.some((d) => domainSet.has(d))) {
-      apiGetCache.delete(key);
+      // Stale-While-Revalidate: keep last snapshot for 0ms instant paint while forcing fresh network fetch
+      apiGetCache.set(key, { ...entry, stale: true });
     }
   }
   for (const key of Array.from(inflightGetRequests.keys())) {
@@ -331,7 +425,7 @@ export async function apiRequest<T>(
 
   if (!options.skipCache && !options.signal?.aborted) {
     const cached = apiGetCache.get(scopedKey);
-    if (cached && cached.vnDate === vnDate) {
+    if (cached && cached.vnDate === vnDate && !cached.stale) {
       const age = now - cached.timestamp;
       if (age <= GET_CACHE_FRESH_TTL_MS) {
         return cached.data as T;
