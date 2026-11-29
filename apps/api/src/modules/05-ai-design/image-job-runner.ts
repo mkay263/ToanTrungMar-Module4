@@ -675,7 +675,8 @@ export async function executeDesignImagePipeline(params: {
     await updateRunningJobStage('Đang kiểm định chất lượng ảnh & lưu phiên bản...');
 
     let finalBufferToSave = providerResult.imageBuffer;
-    let finalMimeToSave = providerResult.mimeType || 'image/png';
+    let finalMimeToSave =
+      imageValidation.detectedMimeType || providerResult.mimeType || 'image/png';
 
     if (
       input.clientRenderedBase64 &&
@@ -733,11 +734,21 @@ export async function executeDesignImagePipeline(params: {
         'Cấu hình màn hình LED cong (Curved): Phép biến đổi mặt phẳng 4 góc chỉ là xấp xỉ; cần kiểm tra biến dạng phi phẳng theo bán kính cong thực tế.';
     }
 
+    const verifiedBeforeSave = validateGeneratedImageBuffer(finalBufferToSave);
+    const safeMimeForSave = verifiedBeforeSave.detectedMimeType || finalMimeToSave || 'image/png';
+    const safeExtForSave =
+      safeMimeForSave === 'image/jpeg'
+        ? '.jpg'
+        : safeMimeForSave === 'image/webp'
+          ? '.webp'
+          : '.png';
+
     const savedFile = savePrivateBusinessFile({
       bucket: 'design',
       prefix: `ai-draft-req-${requestId}-v${nextVersionNumber}`,
       fileBuffer: finalBufferToSave,
-      declaredMimeType: finalMimeToSave,
+      declaredMimeType: safeMimeForSave,
+      originalFileName: `ai-draft-req-${requestId}-v${nextVersionNumber}${safeExtForSave}`,
     });
 
     const hasActualTokens = providerResult.tokensActual !== false && providerResult.totalTokens > 0;
