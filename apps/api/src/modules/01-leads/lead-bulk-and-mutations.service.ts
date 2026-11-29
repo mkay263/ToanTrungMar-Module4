@@ -1,9 +1,10 @@
-import { prisma } from '@toantrung/database';
+import { prisma, transitionLeadWithVersion } from '@toantrung/database';
 import {
   PIPELINE_STATUS_LABELS,
-  assertLeadMutationScope,
   containsMonetaryAmountText,
-  type BulkLeadActionDto,
+  type BulkLeadActionResultDto,
+  type BulkReassignLeadsDto,
+  type BulkTransitionPipelineDto,
   type CreatePrivateQuoteVersionDto,
   type MarkLeadSpamDto,
   type PipelineStatus,
@@ -11,9 +12,13 @@ import {
   type SessionUserDto,
 } from '@toantrung/contracts';
 import { bumpDomainRevisions } from '../../core/cache/server-data-cache';
-import { logAuditEvent } from '../../core/audit/audit.service';
-import { createNotification } from '../../core/notifications/service';
-import { transitionLeadPipeline } from './service';
+import { recordAuditLog } from '../../core/audit';
+import { upsertActionableNotification } from '../../core/notifications/service';
+import {
+  assertLeadMutationScope,
+  canViewPrivateQuoteFinancials,
+} from './lead-catalog-and-helpers';
+import { MONETARY_NOTE_FORBIDDEN_MSG, transitionLeadPipeline } from './service';
 
 export async function reassignLeadSales(
   actor: SessionUserDto,

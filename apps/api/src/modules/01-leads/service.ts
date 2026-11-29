@@ -914,7 +914,7 @@ export async function exportAllLeadsForUser(
   return { leads: allLeads, totalCount };
 }
 
-const MONETARY_NOTE_FORBIDDEN_MSG =
+export const MONETARY_NOTE_FORBIDDEN_MSG =
   'Không nhập số tiền, đơn giá hay giá trị báo giá vào ghi chú hệ thống. Chỉ ghi thông tin kỹ thuật và tiến độ.';
 
 const MANUAL_LEAD_DEDUP_WINDOW_MS = 10_000;

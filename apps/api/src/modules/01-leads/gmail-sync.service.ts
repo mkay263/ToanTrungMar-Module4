@@ -172,7 +172,7 @@ const DEFAULT_CONFIG: GmailLeadSyncConfig = {
   lastSyncSummary: null,
 };
 
-const FREE_EMAIL_DOMAINS = new Set([
+export const FREE_EMAIL_DOMAINS = new Set([
   'gmail.com',
   'googlemail.com',
   'yahoo.com',
@@ -204,7 +204,7 @@ function isInternalCompanyMailbox(email: string | null | undefined, connectedAcc
   );
 }
 
-const AUTOMATED_SENDER_PATTERNS = [
+export const AUTOMATED_SENDER_PATTERNS = [
   'noreply',
   'no-reply',
   'no_reply',
@@ -224,7 +224,7 @@ const AUTOMATED_SENDER_PATTERNS = [
   'github.com',
 ];
 
-const LEAD_KEYWORDS = [
+export const LEAD_KEYWORDS = [
   'báo giá',
   'bao gia',
   'tư vấn',
@@ -459,6 +459,7 @@ import {
   stripSignatureAndPromoFooter,
   isLikelyLeadEmail,
   getHeaderValue,
+  type GmailMimePart,
 } from './gmail-email-parser';
 export {
   parseEmailAddressHeader,
@@ -468,6 +469,13 @@ export {
   stripSignatureAndPromoFooter,
   isLikelyLeadEmail,
 } from './gmail-email-parser';
+
+const globalForGmailSync = globalThis as typeof globalThis & {
+  __gmailSyncInFlight?: Promise<GmailSyncRunResult> | null;
+  __gmailAutoSyncPollerStarted?: boolean;
+  __gmailLastAutoAttemptMs?: number;
+  __gmailPollRunning?: boolean;
+};
 
 async function runQuietBackgroundGmailPoll(forceIntervalCheck = false): Promise<void> {
   if (globalForGmailSync.__gmailPollRunning) return;
