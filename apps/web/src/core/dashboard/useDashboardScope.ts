@@ -48,6 +48,10 @@ function readInitialScope(): DashboardScopeState {
   };
 }
 
+export function readCurrentDashboardScope(): DashboardScopeState {
+  return readInitialScope();
+}
+
 export function useDashboardScope(options?: { includeWebsiteInUrl?: boolean }) {
   const includeWebsiteInUrl = options?.includeWebsiteInUrl ?? true;
   const [scope, setScope] = useState<DashboardScopeState>(() => readInitialScope());
