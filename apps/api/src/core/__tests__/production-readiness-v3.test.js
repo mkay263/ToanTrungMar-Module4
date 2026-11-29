@@ -85,8 +85,12 @@ test('F19/F06/F07: render.yaml Blueprint and start-web.js configure Render Persi
   assert.ok(fs.existsSync(renderYamlPath), 'render.yaml must exist at repository root');
   const yaml = fs.readFileSync(renderYamlPath, 'utf8');
 
+  assert.match(yaml, /plan:\s*standard/);
+  assert.match(yaml, /numInstances:\s*1/);
   assert.match(yaml, /mountPath:\s*\/data/);
-  assert.match(yaml, /DATABASE_URL[\s\S]*value:\s*file:\/data\/independent_v2\.db/);
+  assert.match(yaml, /sizeGB:\s*10/);
+  assert.match(yaml, /DATABASE_URL[\s\S]*sync:\s*false/);
+  assert.match(yaml, /DIRECT_URL[\s\S]*sync:\s*false/);
   assert.match(yaml, /STORAGE_ROOT[\s\S]*value:\s*\/data\/storage/);
   assert.match(yaml, /SKIP_SEED_ACCOUNTS[\s\S]*value:\s*"true"/);
   assert.match(yaml, /NODE_ENV[\s\S]*value:\s*production/);

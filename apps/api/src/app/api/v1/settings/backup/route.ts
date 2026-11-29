@@ -30,8 +30,10 @@ export interface BackupManifest {
   fileName: string;
   fileSizeBytes: number;
   sha256: string;
+  snapshotIntegrityOk?: boolean;
   restoreVerified: boolean;
   restoreVerificationMethod: string;
+  prunedBackupIds?: string[];
   backupDurationMs?: number;
   businessFilesCount?: number;
   businessFilesBytes?: number;
@@ -146,10 +148,52 @@ function detectActiveDatabaseProvider(): 'postgresql' | 'sqlite' {
   return 'sqlite';
 }
 
+const MAX_BACKUP_RETENTION = 7;
+
 function resolveBackupsRootDir(): string {
   const dir = path.resolve(APP_CONFIG.getBackupRoot());
   fs.mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+function pruneOldBackups(maxKeep = MAX_BACKUP_RETENTION): string[] {
+  const backupsRoot = resolveBackupsRootDir();
+  if (!fs.existsSync(backupsRoot)) return [];
+
+  const entries = fs
+    .readdirSync(backupsRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && /^backup[-_]/.test(entry.name));
+
+  const withTimestamp = entries.map((entry) => {
+    const dirPath = path.join(backupsRoot, entry.name);
+    let sortKey = entry.name;
+    const manifestPath = path.join(dirPath, 'manifest.json');
+    if (fs.existsSync(manifestPath)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { createdAt?: string };
+        if (parsed.createdAt) sortKey = parsed.createdAt;
+      } catch {
+        // Fallback to folder name timestamp
+      }
+    }
+    return { name: entry.name, dirPath, sortKey };
+  });
+
+  withTimestamp.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+
+  const pruned: string[] = [];
+  for (const stale of withTimestamp.slice(maxKeep)) {
+    try {
+      fs.rmSync(stale.dirPath, { recursive: true, force: true });
+      pruned.push(stale.name);
+    } catch (err) {
+      logServerEvent('warn', 'backup', 'Failed to prune expired backup directory', {
+        dir: stale.name,
+        ...summarizeError(err),
+      });
+    }
+  }
+  return pruned;
 }
 
 function listBackups(): BackupManifest[] {
@@ -314,6 +358,7 @@ export async function POST(req: Request) {
 
     let backupDbFileName = '';
     let backupDbPath = '';
+    let snapshotIntegrityOk = false;
     let restoreVerified = false;
     let restoreVerificationMethod = '';
     let sha256 = '';
@@ -438,6 +483,7 @@ export async function POST(req: Request) {
         parsedVerify.format === 'toantrung-pg-logical-snapshot-v2' &&
         expectedTableKeys.every((k) => Boolean(parsedVerify.tables && Array.isArray(parsedVerify.tables[k])));
       // Honest verification: JSON parse + SHA-256 verifies logical integrity only, NOT a live scratch-DB restore
+      snapshotIntegrityOk = all26TablesPresent && backupSizeBytes > 0 && sha256.length === 64;
       restoreVerified = false;
       restoreVerificationMethod = all26TablesPresent
         ? 'PostgreSQL-26-Table-Logical-Snapshot-SHA256-Verified (Scratch-DB pg_restore still required)'
@@ -506,13 +552,14 @@ export async function POST(req: Request) {
         restoredSha256 === sha256 &&
         sqliteMagic === 'SQLite format 3' &&
         pragmaIntegrityOk;
+      snapshotIntegrityOk = restoreVerified;
       restoreVerificationMethod = 'SQLite-VACUUM-INTO-IntegrityCheck-And-SHA256';
     }
 
-    if (!restoreVerified) {
+    if (!snapshotIntegrityOk) {
       return jsonError(
         'BACKUP_VERIFICATION_FAILED',
-        'Kiểm tra khôi phục (Restore Verification) thất bại: Checksum hoặc tính toàn vẹn bản sao lưu không hợp lệ.',
+        'Kiểm tra toàn vẹn bản sao lưu (Snapshot Integrity) thất bại: Checksum hoặc cấu trúc bảng không hợp lệ.',
         500,
       );
     }
@@ -538,6 +585,7 @@ export async function POST(req: Request) {
       fileName: backupDbFileName,
       fileSizeBytes: backupSizeBytes,
       sha256,
+      snapshotIntegrityOk,
       restoreVerified,
       restoreVerificationMethod,
       backupDurationMs: Date.now() - startedMs,
@@ -559,6 +607,11 @@ export async function POST(req: Request) {
     };
 
     fs.writeFileSync(path.join(backupDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
+    const prunedBackupIds = pruneOldBackups(MAX_BACKUP_RETENTION);
+    if (prunedBackupIds.length > 0) {
+      manifest.prunedBackupIds = prunedBackupIds;
+      fs.writeFileSync(path.join(backupDir, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
+    }
 
     await prisma.auditLog.create({
       data: {

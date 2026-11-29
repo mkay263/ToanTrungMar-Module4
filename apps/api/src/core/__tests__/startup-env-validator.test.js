@@ -43,6 +43,7 @@ test('ENV-02: Accepts valid production configuration with PostgreSQL & strong se
     DATABASE_URL: 'postgresql://user:pass@localhost:5432/toantrung',
     SESSION_SECRET: STRONG_SECRET,
     VAULT_MASTER_KEY: STRONG_SECRET,
+    WEBHOOK_SECRET: STRONG_SECRET,
     PUBLIC_WEBHOOK_BASE_URL: 'https://crm.toantrung.vn',
     PORT: '10000',
     SKIP_SEED_ACCOUNTS: 'true',
@@ -116,4 +117,16 @@ test('ENV-08: Emits non-fatal warning when VAULT_MASTER_KEY is omitted in produc
   });
   assert.equal(res.ok, true);
   assert.ok(res.warnings.some((w) => w.includes('VAULT_MASTER_KEY')));
+});
+
+test('ENV-09: Emits non-fatal warnings when WEBHOOK_SECRET or PUBLIC_WEBHOOK_BASE_URL is omitted in production', () => {
+  const res = validateStartupEnv({
+    NODE_ENV: 'production',
+    DATABASE_URL: 'postgresql://user:pass@localhost:5432/toantrung',
+    SESSION_SECRET: STRONG_SECRET,
+    VAULT_MASTER_KEY: STRONG_SECRET,
+  });
+  assert.equal(res.ok, true);
+  assert.ok(res.warnings.some((w) => w.includes('WEBHOOK_SECRET')));
+  assert.ok(res.warnings.some((w) => w.includes('PUBLIC_WEBHOOK_BASE_URL')));
 });

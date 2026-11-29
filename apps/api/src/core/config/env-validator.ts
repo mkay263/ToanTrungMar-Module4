@@ -108,11 +108,23 @@ export function validateStartupEnv(
     errors.push(err instanceof Error ? err.message : 'SESSION_SECRET không hợp lệ.');
   }
 
-  // Recommend explicit VAULT_MASTER_KEY in production
+  // Recommend explicit VAULT_MASTER_KEY, WEBHOOK_SECRET, and PUBLIC_WEBHOOK_BASE_URL in production
   const vaultKey = (env.VAULT_MASTER_KEY || '').trim();
   if (environment === 'production' && vaultKey.length < MIN_PRODUCTION_SECRET_LENGTH) {
     warnings.push(
       `VAULT_MASTER_KEY chưa đặt đủ >= ${MIN_PRODUCTION_SECRET_LENGTH} ký tự; hệ thống sẽ fallback mã hóa khóa AI từ SESSION_SECRET.`,
+    );
+  }
+  const webhookSecret = (env.WEBHOOK_SECRET || '').trim();
+  if (environment === 'production' && webhookSecret.length < 16) {
+    warnings.push(
+      'WEBHOOK_SECRET chưa đặt đủ >= 16 ký tự; các endpoint webhook Lead/Tracking từ bên ngoài sẽ không được ký xác thực đầy đủ.',
+    );
+  }
+  const publicWebhookBaseUrl = (env.PUBLIC_WEBHOOK_BASE_URL || '').trim();
+  if (environment === 'production' && !publicWebhookBaseUrl) {
+    warnings.push(
+      'PUBLIC_WEBHOOK_BASE_URL chưa được cấu hình; OAuth redirect URI và liên kết webhook công khai có thể sai domain sau reverse proxy.',
     );
   }
 

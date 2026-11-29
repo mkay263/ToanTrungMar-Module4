@@ -127,6 +127,62 @@ export async function setUserCoverUrl(userId: number, coverUrl: string | null): 
   bumpDomainRevisions(['auth'], 'user_cover_updated');
 }
 
+const ACCOUNT_LOCKOUT_MAX_FAILURES = 6;
+const ACCOUNT_LOCKOUT_WINDOW_MS = 15 * 60 * 1000;
+
+export async function isAccountTemporarilyLocked(userId: number): Promise<{
+  locked: boolean;
+  failedCount: number;
+  retryAfterSec: number;
+}> {
+  const now = Date.now();
+  const windowFloor = new Date(now - ACCOUNT_LOCKOUT_WINDOW_MS);
+  const targetId = String(userId);
+
+  const lastResetEvent = await prisma.auditLog.findFirst({
+    where: {
+      targetId,
+      action: { in: ['AUTH_LOGIN_SUCCESS', 'USER_UPDATED', 'AUTH_PASSWORD_CHANGED'] },
+      createdAt: { gte: windowFloor },
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { createdAt: true },
+  });
+
+  const effectiveSince =
+    lastResetEvent && lastResetEvent.createdAt > windowFloor
+      ? lastResetEvent.createdAt
+      : windowFloor;
+
+  const recentFailures = await prisma.auditLog.findMany({
+    where: {
+      targetId,
+      action: 'AUTH_LOGIN_FAILED',
+      createdAt: { gte: effectiveSince },
+    },
+    orderBy: { createdAt: 'desc' },
+    take: ACCOUNT_LOCKOUT_MAX_FAILURES,
+    select: { createdAt: true },
+  });
+
+  if (recentFailures.length >= ACCOUNT_LOCKOUT_MAX_FAILURES) {
+    const oldestRelevant = recentFailures[recentFailures.length - 1];
+    const unlockAtMs = oldestRelevant.createdAt.getTime() + ACCOUNT_LOCKOUT_WINDOW_MS;
+    const retryAfterSec = Math.max(1, Math.ceil((unlockAtMs - now) / 1000));
+    return {
+      locked: true,
+      failedCount: recentFailures.length,
+      retryAfterSec,
+    };
+  }
+
+  return {
+    locked: false,
+    failedCount: recentFailures.length,
+    retryAfterSec: 0,
+  };
+}
+
 export async function authenticateUser(input: {
   identifier: string;
   password: string;
@@ -143,6 +199,29 @@ export async function authenticateUser(input: {
         'NO_USERS_PROVISIONED',
         'Cơ sở dữ liệu chưa có tài khoản nào được khởi tạo. Nếu chạy local dev, chạy "npm run db:seed:demo" (hoặc tạo Admin thật bằng "npm run db:provision:admin").',
         503,
+      );
+    }
+  }
+
+  if (user && !user.deletedAt) {
+    const lockout = await isAccountTemporarilyLocked(user.id);
+    if (lockout.locked) {
+      await recordAuditLog({
+        actorUserId: user.id,
+        action: 'AUTH_LOGIN_LOCKED_BRUTEFORCE',
+        targetType: 'user',
+        targetId: String(user.id),
+        details: {
+          failedCount: lockout.failedCount,
+          retryAfterSec: lockout.retryAfterSec,
+        },
+        ipAddress: input.ipAddress,
+      });
+      const minutesLeft = Math.max(1, Math.ceil(lockout.retryAfterSec / 60));
+      throw new AuthServiceError(
+        'ACCOUNT_TEMPORARILY_LOCKED',
+        `Tài khoản tạm khóa do nhập sai mật khẩu quá ${ACCOUNT_LOCKOUT_MAX_FAILURES} lần liên tiếp. Vui lòng thử lại sau khoảng ${minutesLeft} phút hoặc liên hệ Quản trị viên.`,
+        429,
       );
     }
   }

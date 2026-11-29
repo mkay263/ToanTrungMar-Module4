@@ -1,17 +1,18 @@
-# Toàn Trung CRM V2 — Render Blueprint
+# Toàn Trung CRM V2 — Render Blueprint (Production 50–100 người dùng với Neon PostgreSQL)
 # Tài liệu triển khai: https://render.com/docs/blueprint-spec
 # Lưu ý hạ tầng:
-# - Persistent Disk (/data) yêu cầu plan từ "starter" trở lên (Render Free tier không hỗ trợ Persistent Disk).
-# - Giữ 1 instance (không autoscale >1) khi dùng SQLite trên Persistent Disk.
-# - Khi nâng cấp lên PostgreSQL Managed sau này: gắn biến DATABASE_URL từ Render Postgres
-#   và có thể chuyển `npm run release:migrate` sang `preDeployCommand`.
+# - Plan "standard" (2 GB RAM, 1 CPU) đủ tải ổn định cho 50–100 nhân sự đồng thời (Next.js + SSE + In-memory cache).
+# - Giữ cố định 1 instance (numInstances: 1) để đồng bộ in-memory cache, SSE stream, cron scheduler và Persistent Disk (/data).
+# - Database vận hành: Neon PostgreSQL (Singapore ap-southeast-1) qua DATABASE_URL (pooled) & DIRECT_URL (direct cho migration).
+# - Persistent Disk (/data, 10 GB) lưu tệp nghiệp vụ (STORAGE_ROOT) và 7 bản snapshot sao lưu gần nhất (BACKUP_ROOT).
 
 services:
   - type: web
     name: toantrung-crm-v2
     runtime: node
     region: singapore
-    plan: starter
+    plan: standard
+    numInstances: 1
     branch: main
     healthCheckPath: /api/v1/health
     autoDeploy: true
@@ -22,14 +23,19 @@ services:
     disk:
       name: toantrung-v2-data
       mountPath: /data
-      sizeGB: 5
+      sizeGB: 10
     envVars:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
         value: "22"
+      # Neon PostgreSQL Production (điền trực tiếp trên Render Dashboard, không commit vào Git):
       - key: DATABASE_URL
-        value: file:/data/independent_v2.db
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: PG_DATABASE_URL
+        sync: false
       - key: STORAGE_ROOT
         value: /data/storage
       - key: BACKUP_ROOT
