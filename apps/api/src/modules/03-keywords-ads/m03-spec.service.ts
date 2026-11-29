@@ -82,7 +82,7 @@ export async function getM03AdsSeoDashboardSpec(params?: {
   const cached = await getOrComputeScopedCache<M03AdsSeoDashboardDto>({
     key: cacheKey,
     domains: ['ads', 'seo_articles', 'seo_reports', 'tracking', 'leads', 'websites'],
-    ttlMs: 30_000,
+    ttlMs: 120_000,
     bypassCache: params?.bypassCache,
     compute: async () => {
       const checkedAt = new Date().toISOString();

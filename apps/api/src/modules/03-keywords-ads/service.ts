@@ -161,7 +161,7 @@ export async function listKeywordsAndArticlesForUser(user: SessionUserDto): Prom
   const cached = await getOrComputeScopedCache<AdsWorkspacePayloadDto>({
     key: `ads-default:${readOnly ? 'ads-ro' : 'full'}`,
     domains: ['ads', 'seo_articles', 'seo_reports', 'tracking', 'leads', 'websites'],
-    ttlMs: 30_000,
+    ttlMs: 120_000,
     compute: async () => {
       const ninetyDaysAgoStr = getVietnamDateParts(new Date(Date.now() - 90 * 24 * 60 * 60 * 1000)).dateStr;
 
