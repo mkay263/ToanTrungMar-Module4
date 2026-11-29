@@ -326,7 +326,7 @@ export async function runConsultantChatTurn(params: {
     !input.simulateAiTimeout && !isOfflineUnitTest
       ? await gatherLiveWebGrounding(input.prompt, {
           recentMessages: rawHistory,
-          projectTitle: currentMeta.projectTitle || existing.lead?.companyName || undefined,
+          projectTitle: currentMeta.designBrief?.headlineText || undefined,
         }).catch(() => null)
       : null;
 
