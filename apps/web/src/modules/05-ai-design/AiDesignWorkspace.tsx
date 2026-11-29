@@ -640,6 +640,10 @@ export function AiDesignWorkspace() {
   const loadAbortRef = useRef<AbortController | null>(null);
   const reqSeqRef = useRef<number>(0);
   const loadDataRef = useRef<((preferredProjectId?: number, silent?: boolean) => Promise<void>) | null>(null);
+  const submitLockRef = useRef<boolean>(false);
+  const pendingIdempotencyRef = useRef<{ sig: string; key: string } | null>(null);
+  const selectedIdRef = useRef<number | null>(selectedId);
+  selectedIdRef.current = selectedId;
 
   // Load Data from API
   const loadData = useCallback(
@@ -1346,7 +1350,7 @@ export function AiDesignWorkspace() {
     }
   ) => {
     const trimmed = rawText.trim();
-    if (!trimmed || submitting || preparingPreview || piiAlert) return;
+    if (!trimmed || submitLockRef.current || submitting || preparingPreview || piiAlert) return;
 
     const isExplicitPosterTag = isExplicitPosterCommand(trimmed);
     const hasTaoAnhTag = isExplicitImageCommand(trimmed);
@@ -1355,9 +1359,16 @@ export function AiDesignWorkspace() {
     const isPureQuestionOrConsult = !forceImageMode && isPureConsultQuestion(trimmed);
 
     // Strict explicit trigger: normal chat ALWAYS goes to the live Chat LLM API (`consultant_free`).
-    // Only switch to the image generation model when the user sends `@taoanh` / `@tao anh` / `@banner` or clicks an explicit image button (`forceImageMode`).
+    // Only switch to the image generation model when the user sends `@taoanh` / `@suaanh` / `@banner` or clicks an explicit image button (`forceImageMode`).
     const shouldRunImageMode = Boolean(forceImageMode || hasTaoAnhTag);
     const isPosterTag = isExplicitPosterTag;
+
+    if (shouldRunImageMode && currentProject?.activeJob?.status === 'running') {
+      setError(
+        'Tác vụ tạo ảnh trước đang chạy hoặc chưa xác định kết quả. Hệ thống chặn gửi trùng để không tạo ảnh lặp — vui lòng chờ hoàn tất.'
+      );
+      return;
+    }
 
     const effectiveMode = shouldRunImageMode ? 'image_generator' : 'consultant_free';
     const finalPrompt =
@@ -1365,12 +1376,25 @@ export function AiDesignWorkspace() {
         ? `${isPosterTag ? '@TaoAnhPoster' : '@TaoAnh'}: ${trimmed}`
         : trimmed;
 
-    const parentVersionIdForEdit =
+    // Lock source image & version snapshot synchronously BEFORE any async await
+    // so changing the viewed image in canvas mid-flight NEVER mutates this task's source image.
+    const lockedParentVersionId =
       activeTaskCode === 'design_edit' && currentVersion
         ? currentVersion.id
         : viewMode === 'result' && currentVersion
           ? currentVersion.id
           : null;
+    const lockedSelectedPhotoId = selectedPhoto?.id ?? null;
+    const lockedSelectedPhotoUrl = sitePhotoUrl;
+    const lockedProductPhotoIds = activeProductPhotos.map((p) => p.id);
+    const lockedProductPhotoUrls = activeProductPhotos.map((p) => p.url);
+    const lockedProductName = activeProductPhotos[0]?.name || undefined;
+    const lockedHasSurveyPhoto = Boolean(
+      (currentProject?.photos && currentProject.photos.length > 0) ||
+        currentProject?.sitePhotoDownloadUrl ||
+        selectedPhoto
+    );
+    const parentVersionIdForEdit = lockedParentVersionId;
 
     // Phương án 1 (Tiết kiệm Token): Chặn trước khi gọi Image API để AI ngôn ngữ chuẩn hóa Prompt
     // Hỗ trợ tinh chỉnh ngôn ngữ nhiều lượt ($0 ảnh) ngay khi thẻ Đề xuất Prompt đang mở!
@@ -1455,13 +1479,14 @@ export function AiDesignWorkspace() {
       return;
     }
 
+    submitLockRef.current = true;
     setPendingPromptPreview(null);
     setSubmitting(true);
     setPendingUserPrompt(trimmed);
     setChatPrompt('');
     setError(null);
+    let activeProj = currentProject;
     try {
-      let activeProj = currentProject;
       if (!activeProj) {
         const created = await apiRequest<{ id: number }>('/api/v1/design', {
           method: 'POST',
@@ -1488,19 +1513,12 @@ export function AiDesignWorkspace() {
         } as unknown as DesignRequestItemDto;
       }
 
-      // Check if user/admin has configured an external Cloud AI API Key for the selected provider
-      const activeProvCat = providerStatus?.availableProviders?.find(
-        (p) => p.providerId === selectedProviderId
-      );
-      const hasExternalCloudApiKey = Boolean(
-        selectedProviderId !== 'local_sandbox' && activeProvCat?.hasApiKey
-      );
-
-      const hasSurveyPhotoOnProject = Boolean(
-        (activeProj.photos && activeProj.photos.length > 0) ||
-          activeProj.sitePhotoDownloadUrl ||
-          selectedPhoto
-      );
+      const hasSurveyPhotoOnProject =
+        lockedHasSurveyPhoto ||
+        Boolean(
+          (activeProj.photos && activeProj.photos.length > 0) ||
+            activeProj.sitePhotoDownloadUrl
+        );
 
       // Generate high-accuracy client composite (supports grafting Company Product Photos + Site Photo + Banner)
       // and pass it via clientRenderedBase64 so backend saves BOTH the AI Version AND the conversational chat bubble!
@@ -1517,6 +1535,13 @@ export function AiDesignWorkspace() {
           preRenderedCompositeB64 = compositedB64;
         }
       }
+
+      const submitSignature = `${activeProj.id}|${effectiveMode}|${finalPrompt}|${lockedParentVersionId ?? ''}|${lockedSelectedPhotoId ?? ''}`;
+      const idempotencyKey =
+        pendingIdempotencyRef.current?.sig === submitSignature
+          ? pendingIdempotencyRef.current.key
+          : `chat-design-${activeProj.id}-${Date.now()}`;
+      pendingIdempotencyRef.current = { sig: submitSignature, key: idempotencyKey };
 
       const payload = {
         action: 'chat_edit',
@@ -1537,22 +1562,22 @@ export function AiDesignWorkspace() {
         bannerWidthPx: Math.round(Number(activeBrief.outputWidthPx || paramForm.bannerWidthPx) || 1536),
         bannerHeightPx: Math.round(Number(activeBrief.outputHeightPx || paramForm.bannerHeightPx) || 1024),
         aspectRatio: paramForm.aspectRatio || '16:9',
-        selectedPhotoUrl: hasSurveyPhotoOnProject ? sitePhotoUrl : undefined,
-        selectedPhotoId: selectedPhoto?.id ?? null,
-        referenceProductPhotoIds: activeProductPhotos.map((p) => p.id),
-        referenceProductPhotoUrls: activeProductPhotos.map((p) => p.url),
-        referenceProductName: activeProductPhotos[0]?.name || undefined,
+        selectedPhotoUrl: hasSurveyPhotoOnProject ? lockedSelectedPhotoUrl : undefined,
+        selectedPhotoId: lockedSelectedPhotoId,
+        referenceProductPhotoIds: lockedProductPhotoIds,
+        referenceProductPhotoUrls: lockedProductPhotoUrls,
+        referenceProductName: lockedProductName,
         clientRenderedBase64: preRenderedCompositeB64,
-        parentVersionId: parentVersionIdForEdit,
-        sourceVersionId: parentVersionIdForEdit,
+        parentVersionId: lockedParentVersionId,
+        sourceVersionId: lockedParentVersionId,
         statelessBranching: statelessBranchingEnabled,
         promptApproved: Boolean(opts?.promptApproved),
         applyLayoutOverlay,
         designBrief: activeBrief,
         compositingMode:
           paramForm.editActionMode === 'inpaint_keep_bg' ? 'STRICT' : 'REALISTIC',
-        triggerSource: shouldRunImageMode ? 'user_button' : 'user_input',
-        idempotencyKey: `chat-design-${activeProj.id}-${Date.now()}`,
+        triggerSource: shouldRunImageMode && !hasTaoAnhTag ? 'user_button' : 'user_input',
+        idempotencyKey,
       };
 
       const data = await apiRequest<{
@@ -1568,14 +1593,12 @@ export function AiDesignWorkspace() {
         body: payload,
       });
 
+      pendingIdempotencyRef.current = null;
+
       if (data.chatMessages && data.chatMessages.length > 0) {
-        const updatedMsgs = data.chatMessages.filter(
-          (m) =>
-            !m.text?.includes('Giữ nguyên ảnh gốc của bạn') &&
-            !m.text?.includes('API Key Gmail')
-        );
+        const preservedMsgs = data.chatMessages;
         setRequests((prev) =>
-          prev.map((r) => (r.id === activeProj!.id ? { ...r, chatMessages: updatedMsgs } : r))
+          prev.map((r) => (r.id === activeProj!.id ? { ...r, chatMessages: preservedMsgs } : r))
         );
       }
 
@@ -1584,17 +1607,19 @@ export function AiDesignWorkspace() {
         !data.freeTierImageBlocked &&
         data.mode !== 'consultant_free'
       ) {
-        setViewMode('result');
-        setShowHandles(false);
+        if (selectedIdRef.current === activeProj.id) {
+          setViewMode('result');
+          setShowHandles(false);
+        }
         setSuccessToast(
           isPosterTag
             ? `Đã tạo Banner/Poster mới (Phiên bản v${data.versionNumber}) và hiển thị lên màn hình chính!`
-            : activeProductPhotos.length > 0
-              ? `Đã ghép ảnh sản phẩm "${activeProductPhotos[0]?.name}" vào hiện trường (Phiên bản v${data.versionNumber})!`
+            : lockedProductPhotoIds.length > 0
+              ? `Đã ghép ảnh sản phẩm "${lockedProductName}" vào hiện trường (Phiên bản v${data.versionNumber})!`
               : `Đã kết xuất phương án ảnh mới (Phiên bản v${data.versionNumber}) và hiển thị lên màn hình chính!`
         );
         await loadData(activeProj.id, true);
-        if (data.versionId) {
+        if (data.versionId && selectedIdRef.current === activeProj.id) {
           setSelectedVersionId(data.versionId);
         }
       } else {
@@ -1604,8 +1629,8 @@ export function AiDesignWorkspace() {
       const errTxt = err instanceof Error ? err.message : 'Lỗi gửi yêu cầu chat AI.';
       setChatPrompt(rawText);
       setError(errTxt);
-      if (currentProject) {
-        const targetProjId = currentProject.id;
+      const targetProjId = activeProj?.id ?? currentProject?.id ?? null;
+      if (targetProjId) {
         setRequests((prev) =>
           prev.map((r) =>
             r.id === targetProjId
@@ -1622,7 +1647,7 @@ export function AiDesignWorkspace() {
                     {
                       id: `msg-ai-err-${Date.now() + 1}`,
                       role: 'assistant',
-                      text: `⚠️ Không thể kết xuất ảnh (${errTxt}). Đã hoàn trả lại câu lệnh vào ô nhập để bạn bấm gửi lại.`,
+                      text: `⚠️ Không thể kết xuất ảnh (${errTxt}). Lịch sử trò chuyện được giữ nguyên và đã hoàn trả câu lệnh vào ô nhập để bạn kiểm tra lại.`,
                       modelUsed: consultantModelName,
                       timestamp: new Date().toISOString(),
                       status: 'failed',
@@ -1634,6 +1659,7 @@ export function AiDesignWorkspace() {
         );
       }
     } finally {
+      submitLockRef.current = false;
       setPendingUserPrompt(null);
       setSubmitting(false);
     }

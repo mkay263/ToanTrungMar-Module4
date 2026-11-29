@@ -195,14 +195,20 @@ export const EXPLICIT_POSTER_CMD_RE =
   /^\s*@(?:banner|baneer|tao[\s_-]*banner|tạo[\s_-]*banner|tao[\s_-]*anh[\s_-]*banner|tao[\s_-]*anh[\s_-]*poster|tạo[\s_-]*ảnh[\s_-]*poster|tao[\s_-]*poster|tạo[\s_-]*poster|poster)(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i;
 
 export const EXPLICIT_SCENE_CMD_RE =
-  /^\s*@(?:tao[\s_-]*anh|tạo[\s_-]*ảnh|taoj[\s_-]*anh|draw|render)(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i;
+  /^\s*@(?:sua[\s_-]*anh|sửa[\s_-]*ảnh|chinh[\s_-]*anh|chỉnh[\s_-]*ảnh|edit[\s_-]*image|tao[\s_-]*anh|tạo[\s_-]*ảnh|taoj[\s_-]*anh|draw|render)(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i;
+
+const META_COMMAND_QUESTION_CLIENT_RE =
+  /(?:\?\s*$|\b(?:là\s+gì|dùng\s+để|cách\s+dùng|hướng\s+dẫn|giải\s+thích|cho\s+(?:tôi\s+|mình\s+)?hỏi|hỏi\s+(?:về|thêm)|có\s+(?:cần|thể|tốn|nên|khác|hỗ\s+trợ|dùng\s+được)|bao\s+nhiêu|khác\s+nhau|khi\s+nào|như\s+thế\s+nào|tư\s+vấn|nghĩa\s+là\s+gì)\b)/i;
 
 export function isExplicitPosterCommand(raw: string): boolean {
-  return EXPLICIT_POSTER_CMD_RE.test(raw.trim());
+  const trimmed = raw.trim();
+  if (META_COMMAND_QUESTION_CLIENT_RE.test(trimmed)) return false;
+  return EXPLICIT_POSTER_CMD_RE.test(trimmed);
 }
 
 export function isExplicitImageCommand(raw: string): boolean {
   const trimmed = raw.trim();
+  if (META_COMMAND_QUESTION_CLIENT_RE.test(trimmed)) return false;
   return EXPLICIT_POSTER_CMD_RE.test(trimmed) || EXPLICIT_SCENE_CMD_RE.test(trimmed);
 }
 
