@@ -9,9 +9,9 @@ export interface LeadTransferShareState {
   leadId: number;
   leadCode: string;
   targetSalesName: string;
-  projectOrCompany: string;
   reason: string;
-  copied: boolean;
+  label?: string;
+  copied?: boolean;
 }
 
 export interface LeadTransferBannersProps {
@@ -20,7 +20,7 @@ export interface LeadTransferBannersProps {
   lastTransferShare: LeadTransferShareState | null;
   submitting: boolean;
   formatWaitingDuration: (mins: number) => string;
-  onOpenLeadDetail: (leadId: number, tab: 'info' | 'pipeline' | 'attachments' | 'history') => void;
+  onOpenLeadDetail: (leadId: number, tab: 'info' | 'pipeline' | 'attachments' | 'activity') => void;
   onConfirmReceive: (lead: LeadItemDto) => void;
   onSendReminderNudge: (lead: LeadItemDto, reason: string) => void;
   onCopyTransferZaloText: () => void;
