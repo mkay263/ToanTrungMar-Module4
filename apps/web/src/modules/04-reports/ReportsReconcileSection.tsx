@@ -498,7 +498,7 @@ export function ReportsReconcileSection(props: ReportsReconcileSectionProps) {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 tabular-nums">
-                          {sortedCampaigns.length === 0 ? (
+                          {(sortedCampaigns ?? []).length === 0 ? (
                             <tr>
                               <td
                                 colSpan={ratioCalcOpen ? 8 : 7}
@@ -508,7 +508,7 @@ export function ReportsReconcileSection(props: ReportsReconcileSectionProps) {
                               </td>
                             </tr>
                           ) : (
-                            sortedCampaigns.map((camp) => (
+                            (sortedCampaigns ?? []).map((camp) => (
                               <tr key={camp.campaignId} className="hover:bg-slate-50">
                                 <td className="px-4 py-2.5">
                                   <div className="font-medium text-slate-800">
