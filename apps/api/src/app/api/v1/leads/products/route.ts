@@ -5,6 +5,7 @@ import {
 } from '@toantrung/contracts';
 import { jsonError, jsonSuccess, enforceMutationRateLimit } from '../../../../../core/http';
 import { requirePermissionSession } from '../../../../../core/permissions';
+import { bumpDomainRevisions } from '../../../../../core/cache/server-data-cache';
 import {
   createProductCatalogItem,
   listProductCatalogWithGroups,
@@ -47,6 +48,7 @@ export async function POST(req: Request) {
       );
     }
     const created = await createProductCatalogItem(auth.user, parsed.data);
+    bumpDomainRevisions(['leads', 'reports', 'tracking'], 'product_catalog_created');
     return jsonSuccess(created, 201);
   } catch (err) {
     return jsonError(
@@ -74,6 +76,7 @@ export async function PATCH(req: Request) {
       );
     }
     const updated = await updateProductCatalogItem(auth.user, parsed.data);
+    bumpDomainRevisions(['leads', 'reports', 'tracking'], 'product_catalog_updated');
     return jsonSuccess(updated);
   } catch (err) {
     return jsonError(
