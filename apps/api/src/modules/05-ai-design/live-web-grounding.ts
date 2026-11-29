@@ -103,6 +103,81 @@ export function shouldTriggerWebResearch(userPrompt: string): boolean {
   return false;
 }
 
+const FOLLOWUP_GENERIC_ASCII_STRIP_REGEX =
+  /\b(?:toi|minh|em|anh|chi|ban|muon|can|hay|giup|cho|tu|tim\s*kiem|tra\s*cuu|tim\s*hieu|tim|dua\s*ra|gui|lam\s*luon|viet\s*luon|len\s*y\s*tuong|goi\s*y|de\s*xuat|tong\s*hop|chi\s*tiet\s*hon|cu\s*the\s*hon|them|nua|di|nhe|nha|gium|voi|va|de|ve|cua|nay|do|no|ho|truong\s*nay|cong\s*ty\s*nay|don\s*vi\s*nay|thong\s*tin|du\s*lieu|tren\s*mang|internet|google|lam|tao|ve|viet|soan|mot|cai|chiec|anh|banner|poster|dep)\b/gi;
+
+function computeNonGenericResidual(text: string): string {
+  return normalizeVi(text)
+    .replace(FOLLOWUP_GENERIC_ASCII_STRIP_REGEX, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const COMMON_VN_ACRONYMS: Array<[RegExp, string]> = [
+  [/\bsqlq\s*1\b/gi, 'Trường Sĩ quan Lục quân 1'],
+  [/\bsqlq\s*2\b/gi, 'Trường Sĩ quan Lục quân 2'],
+  [/\bhvktqs\b/gi, 'Học viện Kỹ thuật Quân sự'],
+  [/\bhvqy\b/gi, 'Học viện Quân y'],
+  [/\bđhbkhn\b|\bdhbkhn\b/gi, 'Đại học Bách khoa Hà Nội'],
+  [/\bđhqghn\b|\bdhqghn\b/gi, 'Đại học Quốc gia Hà Nội'],
+  [/\bđhqgtphcm\b|\bdhqghcm\b/gi, 'Đại học Quốc gia Thành phố Hồ Chí Minh'],
+];
+
+function expandKnownAcronyms(text: string): string {
+  let out = text;
+  for (const [pattern, replacement] of COMMON_VN_ACRONYMS) {
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+
+export interface GroundingContextOptions {
+  recentMessages?: Array<{ role: string; text?: string }>;
+  projectTitle?: string;
+}
+
+export function resolveContextualSearchQuery(
+  userPrompt: string,
+  options?: GroundingContextOptions,
+): string {
+  const expandedPrompt = expandKnownAcronyms(userPrompt || '');
+  const primaryClean = extractCleanSearchQuery(expandedPrompt);
+  const residual = computeNonGenericResidual(primaryClean);
+
+  if (residual.length >= 5) {
+    return primaryClean;
+  }
+
+  // Follow-up message (e.g. "tôi muốn bạn tự tìm kiếm và đưa ra cho tôi"):
+  // recover the actual entity/topic from recent conversation history or project title.
+  const recent = options?.recentMessages || [];
+  for (let i = recent.length - 1; i >= 0; i -= 1) {
+    const msgText = expandKnownAcronyms((recent[i]?.text || '').trim());
+    if (!msgText || msgText.length < 6) continue;
+    // Prefer concrete named entities in user messages or bolded entities in assistant messages
+    const boldEntityMatch = msgText.match(/\*\*([^*]{4,80})\*\*/);
+    if (recent[i].role === 'user') {
+      const candidate = extractCleanSearchQuery(msgText);
+      const candidateResidual = computeNonGenericResidual(candidate);
+      if (candidateResidual.length >= 5) {
+        return candidate.slice(0, 120);
+      }
+    } else if (boldEntityMatch && boldEntityMatch[1]) {
+      const candidate = extractCleanSearchQuery(boldEntityMatch[1]);
+      if (candidate.length >= 5 && !/^(?:để|hành động|dữ liệu|lưu ý|bước)/i.test(candidate)) {
+        return candidate.slice(0, 120);
+      }
+    }
+  }
+
+  if (options?.projectTitle && options.projectTitle.trim().length >= 4) {
+    return extractCleanSearchQuery(expandKnownAcronyms(options.projectTitle));
+  }
+
+  return primaryClean;
+}
+
 export function extractCleanSearchQuery(userPrompt: string): string {
   const cleaned = (userPrompt || '')
     .replace(/@(?:taoanhposter|taobanner|taoanh|suaanh|banner|baneer)\b\s*:?/gi, ' ')
@@ -330,16 +405,17 @@ async function fetchDuckDuckGoSnippets(query: string): Promise<string[]> {
     const url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
     const res = await fetch(url, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8',
       },
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(2500),
     });
     if (!res.ok) return [];
     const html = await res.text();
     const snippets: string[] = [];
     const regex = /<a[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
     let match: RegExpExecArray | null;
-    while ((match = regex.exec(html)) !== null && snippets.length < 5) {
+    while ((match = regex.exec(html)) !== null && snippets.length < 6) {
       const clean = decodeHtmlEntities(match[1]);
       if (clean && clean.length > 15) {
         snippets.push(clean);
@@ -358,7 +434,7 @@ async function fetchWikipediaViSnippets(query: string): Promise<string[]> {
       headers: {
         'User-Agent': 'ToanTrung-AI/1.0',
       },
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(2000),
     });
     if (!res.ok) return [];
     const json = (await res.json()) as {
@@ -375,13 +451,13 @@ async function fetchWikipediaViSnippets(query: string): Promise<string[]> {
           `https://vi.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle.replace(/\s+/g, '_'))}`,
           {
             headers: { 'User-Agent': 'ToanTrung-AI/1.0' },
-            signal: AbortSignal.timeout(3500),
+            signal: AbortSignal.timeout(1800),
           },
         );
         if (sumRes.ok) {
           const sumJson = (await sumRes.json()) as { title?: string; extract?: string };
           if (sumJson.extract && sumJson.extract.trim().length > 20) {
-            results.push(`${sumJson.title || topTitle}: ${sumJson.extract.trim().slice(0, 650)}`);
+            results.push(`${sumJson.title || topTitle}: ${sumJson.extract.trim().slice(0, 1200)}`);
           }
         }
       } catch {
@@ -409,7 +485,7 @@ async function fetchGoogleNewsRss(query: string): Promise<string[]> {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
       },
-      signal: AbortSignal.timeout(4500),
+      signal: AbortSignal.timeout(2400),
     });
     if (!res.ok) return [];
     const xml = await res.text();
@@ -434,8 +510,21 @@ async function fetchGoogleNewsRss(query: string): Promise<string[]> {
   }
 }
 
+const WEB_GROUNDING_CACHE_TTL_MS = 10 * 60 * 1000;
+const globalWebCache = globalThis as unknown as {
+  __toantrungWebGroundingCache?: Map<string, { expiresAt: number; value: { contextText: string; sources: string[] } }>;
+};
+
+function getWebGroundingCache() {
+  if (!globalWebCache.__toantrungWebGroundingCache) {
+    globalWebCache.__toantrungWebGroundingCache = new Map();
+  }
+  return globalWebCache.__toantrungWebGroundingCache;
+}
+
 export async function gatherLiveWebGrounding(
-  userPrompt: string
+  userPrompt: string,
+  options?: GroundingContextOptions,
 ): Promise<{ contextText: string; sources: string[] } | null> {
   if (process.env.NODE_TEST_CONTEXT) return null;
   const trimmed = (userPrompt || '').trim();
@@ -449,7 +538,14 @@ export async function gatherLiveWebGrounding(
     return null;
   }
 
-  const searchQuery = extractCleanSearchQuery(trimmed);
+  const searchQuery = resolveContextualSearchQuery(trimmed, options);
+  const cacheKey = `${wantsWeather ? 'W' : ''}${wantsFx ? 'F' : ''}${wantsResearch ? 'R' : ''}:${normalizeVi(searchQuery)}`;
+  const cache = getWebGroundingCache();
+  const cachedHit = cache.get(cacheKey);
+  if (cachedHit && cachedHit.expiresAt > Date.now()) {
+    return cachedHit.value;
+  }
+
   const tasks: Array<Promise<{ source: string; text: string | null }>> = [];
 
   if (wantsWeather) {
@@ -462,20 +558,20 @@ export async function gatherLiveWebGrounding(
       fetchLiveExchangeRateContext().then((text) => ({ source: 'ExchangeRate-API', text }))
     );
   }
-  if (wantsResearch) {
+  if (wantsResearch && searchQuery.length >= 3) {
     tasks.push(
       fetchWikipediaViSnippets(searchQuery).then((wikiList) => ({
         source: 'Wikipedia VI',
         text:
           wikiList.length > 0
-            ? `📚 Thông tin tham khảo Wikipedia:\n${wikiList.map((s) => `- ${s}`).join('\n')}`
+            ? `📚 Thông tin tham khảo Wikipedia (từ khóa: "${searchQuery}"):\n${wikiList.map((s) => `- ${s}`).join('\n')}`
             : null,
       }))
     );
     tasks.push(
       fetchDuckDuckGoSnippets(searchQuery).then((list) => ({
         source: 'DuckDuckGo',
-        text: list.length > 0 ? `🔎 Kết quả tìm kiếm Web:\n${list.map((s) => `- ${s}`).join('\n')}` : null,
+        text: list.length > 0 ? `🔎 Kết quả tìm kiếm Web (từ khóa: "${searchQuery}"):\n${list.map((s) => `- ${s}`).join('\n')}` : null,
       }))
     );
     tasks.push(
@@ -486,7 +582,15 @@ export async function gatherLiveWebGrounding(
     );
   }
 
-  const settled = await Promise.all(tasks);
+  if (tasks.length === 0) return null;
+
+  // Hard 3s overall budget so web grounding never causes noticeable chat delay
+  const settled = await Promise.race([
+    Promise.all(tasks),
+    new Promise<Array<{ source: string; text: string | null }>>((resolve) =>
+      setTimeout(() => resolve([]), 3000),
+    ),
+  ]);
   const sections: string[] = [];
   const sources: string[] = [];
 
@@ -501,8 +605,13 @@ export async function gatherLiveWebGrounding(
 
   if (sections.length === 0) return null;
 
-  return {
+  const result = {
     contextText: `[DỮ LIỆU THỜI GIAN THỰC TỪ INTERNET · ${formatVietnamNowLabel()}]\n\n${sections.join('\n\n')}`,
     sources,
   };
+  if (cache.size > 100) {
+    cache.clear();
+  }
+  cache.set(cacheKey, { expiresAt: Date.now() + WEB_GROUNDING_CACHE_TTL_MS, value: result });
+  return result;
 }

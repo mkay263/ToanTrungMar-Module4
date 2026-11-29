@@ -971,3 +971,26 @@ test('M05-26: Live web grounding triggers on Vietnamese organizations/entities a
     `Expected clean entity query to contain "Trường Sĩ Quan Lục Quân 1", got "${cleaned}"`,
   );
 });
+
+test('M05-27: Follow-up research prompts recover entity from chat history and expand VN acronyms', () => {
+  const {
+    resolveContextualSearchQuery,
+  } = require(path.join(V2_ROOT, 'apps/api/src/modules/05-ai-design/live-web-grounding.ts'));
+
+  const q1 = resolveContextualSearchQuery('tôi muốn bạn tự tìm kiếm và đưa ra cho tôi', {
+    recentMessages: [
+      { role: 'user', text: 'Làm banner cho SQLQ1 giúp tôi' },
+      { role: 'assistant', text: 'Bạn muốn nhấn mạnh nội dung gì về **Trường Sĩ Quan Lục Quân 1**?' },
+    ],
+  });
+  assert.ok(
+    /Trường Sĩ quan Lục quân 1/i.test(q1),
+    `Expected follow-up query to recover entity from history, got "${q1}"`,
+  );
+
+  const q2 = resolveContextualSearchQuery('Tìm thông tin về SQLQ1');
+  assert.ok(
+    /Trường Sĩ quan Lục quân 1/i.test(q2),
+    `Expected acronym SQLQ1 to expand, got "${q2}"`,
+  );
+});
