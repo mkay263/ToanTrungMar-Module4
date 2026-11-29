@@ -4,28 +4,36 @@ import React from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { AlertCircle, ExternalLink } from 'lucide-react';
-import type { M02CampaignRowDto, M02TrafficInteractionDto } from '@toantrung/contracts';
+import {
+  UI_VOCABULARY,
+  type M02AdsSectionDto,
+  type M02CampaignRowDto,
+  type M02TrafficInteractionDto,
+} from '@toantrung/contracts';
 import { AnimatedMetricNumber } from '@/components/common/AnimatedMetricNumber';
 import { MktSpreadsheetCalcBar, type useMktExcelSelection } from '@/components/common/MktSpreadsheetCalcBar';
+import type { LineageMetricType } from '@/core/components/common/KpiAuditLineageDrawer';
 import { AdsExcelTableSection } from './AdsExcelTableSection';
 
 const MarketingChannelMixCard = dynamic(
-  () => import('@/components/charts/MarketingChannelMixCard').then((m) => m.MarketingChannelMixCard),
+  () => import('./MarketingTrafficChart').then((m) => m.MarketingChannelMixCard),
   { ssr: false },
 );
 const GoogleAdsDualMetricChart = dynamic(
-  () => import('@/components/charts/GoogleAdsDualMetricChart').then((m) => m.GoogleAdsDualMetricChart),
+  () => import('./GoogleAdsDualMetricChart').then((m) => m.GoogleAdsDualMetricChart),
   { ssr: false },
 );
 
 export interface TrackingChannelsSectionProps {
   channelRows: M02TrafficInteractionDto['charts']['channelRows'];
+  sourceMediumRows: NonNullable<M02TrafficInteractionDto['charts']['sourceMediumRows']>;
   ga4ExcelCalc: ReturnType<typeof useMktExcelSelection>;
   searchTerm: string;
 }
 
 export function TrackingChannelsSection({
   channelRows,
+  sourceMediumRows,
   ga4ExcelCalc,
   searchTerm,
 }: TrackingChannelsSectionProps) {
@@ -125,7 +133,7 @@ export function TrackingChannelsSection({
                 </div>
               </section>
 
-              {(data?.charts.sourceMediumRows?.length || 0) > 0 && (
+              {sourceMediumRows.length > 0 && (
                 <section className="bg-white border border-slate-200/90 rounded-[12px] shadow-2xs overflow-hidden">
                   <div className="px-4 py-3 border-b border-slate-200">
                     <h3 className="text-sm font-bold text-slate-900">
@@ -147,7 +155,7 @@ export function TrackingChannelsSection({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {(data?.charts.sourceMediumRows || [])
+                        {sourceMediumRows
                           .filter(
                             (sm) => !searchTerm || sm.sourceMedium.toLowerCase().includes(searchTerm),
                           )
@@ -183,8 +191,9 @@ export interface TrackingAdsAndGeoSectionsProps {
   activeSection: string;
   setActiveSection: (sec: 'ads_campaigns' | 'ads_daily') => void;
   data: M02TrafficInteractionDto | null;
-  ads: M02TrafficInteractionDto['ads'] | null | undefined;
-  campTable: M02TrafficInteractionDto['ads']['campaigns'] | undefined;
+  ads: M02AdsSectionDto | null | undefined;
+  adsSeries: M02AdsSectionDto['series'];
+  campTable: M02AdsSectionDto['campaigns'] | undefined;
   adsConnected: boolean;
   adsFallbackText: string;
   adsLoading: boolean;
@@ -194,8 +203,9 @@ export interface TrackingAdsAndGeoSectionsProps {
   setAdsMetricSecondary: (m: 'cost' | 'clicks' | 'impressions' | 'conversions') => void;
   compareEnabled: boolean;
   scope: { websiteId?: string; preset: string };
-  adsScopeMode: 'ALL_WEBSITES' | 'SELECTED_WEBSITE';
-  setAdsScopeMode: (mode: 'ALL_WEBSITES' | 'SELECTED_WEBSITE') => void;
+  updateScope: (patch: { preset?: '7D' | '14D' | '30D' | 'THIS_MONTH' }) => void;
+  adsScopeMode: 'all' | 'website';
+  setAdsScopeMode: React.Dispatch<React.SetStateAction<'all' | 'website'>>;
   setAdsPage: React.Dispatch<React.SetStateAction<number>>;
   searchTerm: string;
   canDirectDesign: boolean;
@@ -204,7 +214,7 @@ export interface TrackingAdsAndGeoSectionsProps {
   setDrawerCampaign: (c: M02CampaignRowDto | null) => void;
   refreshing: boolean;
   loadData: (opts?: { manual?: boolean }) => Promise<void>;
-  setAuditLineageMetric: (m: 'cpl' | 'valid_leads' | 'ad_cost' | 'won_leads' | null) => void;
+  setAuditLineageMetric: React.Dispatch<React.SetStateAction<LineageMetricType | null>>;
   loading: boolean;
 }
 
@@ -214,11 +224,13 @@ export function TrackingAdsAndGeoSections(props: TrackingAdsAndGeoSectionsProps)
     setActiveSection,
     data,
     ads,
+    adsSeries,
     campTable,
     adsConnected,
     adsFallbackText,
     compareEnabled,
     scope,
+    updateScope,
     adsScopeMode,
     setAdsScopeMode,
     setAdsPage,
@@ -475,7 +487,7 @@ export function TrackingAdsAndGeoSections(props: TrackingAdsAndGeoSectionsProps)
                   </span>
                 </div>
                 <Link
-                  href={`/leads?websiteId=${encodeURIComponent(scope.websiteId)}`}
+                  href={`/leads?websiteId=${encodeURIComponent(scope.websiteId || 'all')}`}
                   className="text-[#1E3A8A] font-semibold hover:underline"
                 >
                   Xem danh sách Lead →

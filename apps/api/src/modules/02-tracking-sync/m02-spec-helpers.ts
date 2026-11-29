@@ -1,7 +1,9 @@
-import type {
-  M02AdsSectionDto,
-  M02CampaignRowDto,
-  M02AdsDailyPointDto,
+import {
+  sanitizeLandingPageUrl,
+  type DataFreshnessState,
+  type M02AdsSectionDto,
+  type M02CampaignRowDto,
+  type M02LandingPageCategoryKey,
 } from '@toantrung/contracts';
 import { paginateArray } from '../../core/website-catalog';
 
@@ -149,12 +151,12 @@ export function buildM02AdsSectionDto(params: {
   effectiveAdsAllWebsites: boolean;
   unattributedAccountCampaignCount: number;
   selectedWebsiteDomain?: string | null;
-  adsTotalCost: number;
-  adsTotalImpr: number;
-  adsTotalClicks: number;
+  adsTotalCost: number | null;
+  adsTotalImpr: number | null;
+  adsTotalClicks: number | null;
   adsCtrPct: number | null;
   adsAvgCpc: number | null;
-  adsTotalConv: number;
+  adsTotalConv: number | null;
   adsCostPerConv: number | null;
   activeCampaignsCount: number;
   campaignList: M02CampaignRowDto[];
@@ -162,8 +164,8 @@ export function buildM02AdsSectionDto(params: {
   validScopedAdLeadsCount: number;
   wonScopedAdLeadsCount: number;
   crmCpl: number | null;
-  adsSeries: M02AdsDailyPointDto[];
-  adsPreviousSeries: M02AdsDailyPointDto[];
+  adsSeries: M02AdsSectionDto['series'];
+  adsPreviousSeries: M02AdsSectionDto['previousSeries'];
   adsPage: number;
   adsPageSize: number;
   liveOrDbAdGroups: M02AdsSectionDto['breakdowns']['adGroups'];
@@ -278,8 +280,8 @@ export function buildM02AdsSectionDto(params: {
       dataState: breakdownsDataState,
       fetchedAt: gadsLiveSnapFetchedAt,
       adGroupAvailabilityNote: buildBreakdownNote('nhóm quảng cáo', liveOrDbAdGroups.length),
-      landingPageAvailabilityNote: buildBreakdownNote('trang đích Google Ads', scopedLandingPages.length),
-      searchTermAvailabilityNote: buildBreakdownNote('cụm từ tìm kiếm Google Ads', scopedSearchTerms.length),
+      landingPageAvailabilityNote: buildBreakdownNote('trang đích Google Ads', (scopedLandingPages ?? []).length),
+      searchTermAvailabilityNote: buildBreakdownNote('cụm từ tìm kiếm Google Ads', (scopedSearchTerms ?? []).length),
       keywordAvailabilityNote: buildBreakdownNote('từ khóa quảng cáo', liveOrDbKeywords.length),
       devices,
       regions: [],
@@ -361,13 +363,13 @@ export function buildM02ScopeFreshnessCoverage(params: {
       dataThrough: latestDataThrough,
       latestSourceDataAt: latestDataThrough,
       fromCache: false,
-      state: isError
+      state: (isError
         ? 'ERROR'
         : !hasTrafficData
           ? 'NO_DATA'
           : scope.isTodayIncluded
             ? 'PRELIMINARY'
-            : 'FINALIZED',
+            : 'FINALIZED') as DataFreshnessState,
       statusMessage: isError
         ? 'Không tải được dữ liệu mới từ GA4; vui lòng kiểm tra kết nối.'
         : !hasTrafficData
@@ -456,7 +458,7 @@ export function buildM02TrafficMetrics(p: {
   };
 }
 
-export function unwrapCachedM02Spec<T extends { freshness: Record<string, unknown> }>(cached: { fromCache: boolean; data: T }): T {
+export function unwrapCachedM02Spec<T extends { freshness: object }>(cached: { fromCache: boolean; data: T }): T {
   if (!cached.fromCache) return cached.data;
   const now = new Date().toISOString();
   return { ...cached.data, freshness: { ...cached.data.freshness, lastCheckedAt: now, checkedAt: now, fromCache: true } };
