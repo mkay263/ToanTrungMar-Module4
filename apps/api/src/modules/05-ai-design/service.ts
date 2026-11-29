@@ -1420,4 +1420,7 @@ export {
   evaluateProjectTechnicalBom,
   retryLastFailedDesignGeneration,
   preparePromptPreviewForDesign,
+  autoDetectLedPlacement,
+  executeQuickLedInstall,
+  generateLedScreenContent,
 } from './design-project-operations.service';
