@@ -132,10 +132,8 @@ export async function executeDesignImagePipeline(params: {
     DEFAULT_PLACEMENT_QUAD;
   const hasPlacementQuad = Boolean(effectiveQuad?.topLeft && effectiveQuad?.bottomRight);
 
-  if (routeDecision.action === 'GENERATE_SCENE' && !hasSurveyPhoto && input.chatMode === 'image_generator') {
-    routeDecision.action = 'GENERATE_BANNER';
-    routeDecision.commandToken = '@taobanner';
-  }
+  // Never silently convert @TaoAnh / @SuaAnh missing a source image into GENERATE_BANNER;
+  // validateCommandReadiness below will ask the user to upload/select a source image.
   const effectiveDbType: 'banner' | '3d_perspective' =
     routeDecision.action === 'GENERATE_BANNER' ? 'banner' : dbType;
 
@@ -364,7 +362,11 @@ export async function executeDesignImagePipeline(params: {
     }
   };
 
+  let jobFailurePersisted = false;
+
   const markActiveJobFailed = async (errMessage: string, fallbackUsed = false) => {
+    if (jobFailurePersisted) return;
+    jobFailurePersisted = true;
     const failedJob: DesignActiveJobDto = {
       ...runningJob,
       status: 'failed',
@@ -377,6 +379,33 @@ export async function executeDesignImagePipeline(params: {
       include: { assetVersions: { take: 1, select: { id: true } } },
     });
     const latestMeta = parseProjectMetadata(latestRow?.installPositionJson ?? null);
+    const existingChat = latestMeta.chatMessages || currentMeta.chatMessages || [];
+    const failMsgId = `msg-ai-fail-${runningJob.jobId}`;
+    const alreadyLogged = existingChat.some((m) => m.id === failMsgId);
+    const updatedChat: DesignChatMessageDto[] = alreadyLogged
+      ? existingChat
+      : [
+          ...existingChat,
+          {
+            id: `msg-user-fail-${runningJob.jobId}`,
+            role: 'user',
+            text: input.prompt,
+            timestamp: new Date().toISOString(),
+            chatMode: 'image_generator',
+            attachedProductPhotos:
+              attachedProductPhotosMeta.length > 0 ? attachedProductPhotosMeta : undefined,
+          },
+          {
+            id: failMsgId,
+            role: 'assistant',
+            text: `⚠️ Không thể tạo ảnh (${errMessage}). Hệ thống giữ nguyên phiên bản hiện tại và không tự tạo lại ảnh khi tác vụ gặp lỗi.`,
+            timestamp: new Date().toISOString(),
+            chatMode: 'image_generator',
+            modelUsed: runningJob.modelId || 'Cloud AI',
+            cost: '$0.00',
+            status: 'failed',
+          },
+        ];
     await prisma.designRequest
       .update({
         where: { id: requestId },
@@ -384,6 +413,7 @@ export async function executeDesignImagePipeline(params: {
           designStatus: latestRow?.assetVersions?.length ? 'ai_drafted' : latestRow?.designStatus || 'pending',
           installPositionJson: JSON.stringify({
             ...latestMeta,
+            chatMessages: updatedChat,
             activeJob: failedJob,
           }),
         },
@@ -971,7 +1001,9 @@ export async function executeDesignImagePipeline(params: {
           status: 'completed',
           checkpointNote: runningJob.jobId,
         }).catch(() => undefined);
-      } catch {
+      } catch (bgErr) {
+        const bgMsg = bgErr instanceof Error ? bgErr.message : 'Lỗi kết xuất hình ảnh AI.';
+        await markActiveJobFailed(bgMsg).catch(() => undefined);
         await releaseDurableJobLease({
           jobKey: `m05_design_${requestId}`,
           ownerId: durableLease.ownerId,
@@ -1005,6 +1037,8 @@ export async function executeDesignImagePipeline(params: {
     }).catch(() => undefined);
     return out;
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : 'Lỗi kết xuất hình ảnh AI.';
+    await markActiveJobFailed(errMsg).catch(() => undefined);
     await releaseDurableJobLease({
       jobKey: `m05_design_${requestId}`,
       ownerId: durableLease.ownerId,

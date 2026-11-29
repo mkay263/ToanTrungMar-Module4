@@ -1101,71 +1101,38 @@ export async function processChatDesignRequest(
     if (input.designBrief.outputHeightPx) currentMeta.bannerHeightPx = input.designBrief.outputHeightPx;
   }
 
-  // 2. Deterministic Command Router (free chat mode stays CHAT unless explicit @banner/@taobanner/@TaoAnh command is typed)
-  const isExplicitBannerCommand = DAO_TAO_ANH_POSTER_REGEX.test(input.prompt);
-  const isExplicitSceneCommand = !isExplicitBannerCommand && DAO_TAO_ANH_REGEX.test(input.prompt);
-  const isExplicitImageCommand = isExplicitBannerCommand || isExplicitSceneCommand;
+  // 2. Deterministic Command Router (backend is the single authority separating CHAT vs image generation)
   const triggerSource = input.triggerSource || 'user_input';
+  const explicitButtonAction: 'GENERATE_SCENE' | 'GENERATE_BANNER' | null =
+    triggerSource === 'user_button' && input.chatMode === 'image_generator'
+      ? input.taskCode === 'banner_generate'
+        ? 'GENERATE_BANNER'
+        : input.taskCode === 'perspective_compose'
+          ? 'GENERATE_SCENE'
+          : existing.requestType === 'banner'
+            ? 'GENERATE_BANNER'
+            : 'GENERATE_SCENE'
+      : null;
+
   const routeDecision =
-    input.taskCode === 'brief_analyze' ||
-    (input.chatMode === 'consultant_free' && !isExplicitImageCommand)
+    input.taskCode === 'brief_analyze'
       ? {
           action: 'CHAT' as const,
           commandToken: null,
           cleanInstruction: input.prompt,
           isMetaQuestionAboutCommand: false,
           blockedNonUserTrigger: false,
-          reason:
-            input.taskCode === 'brief_analyze'
-              ? 'taskCode:brief_analyze'
-              : 'chatMode:consultant_free',
+          reason: 'taskCode:brief_analyze',
         }
-      : isExplicitImageCommand
-        ? routeDesignCommand({
-            rawMessage: input.prompt,
-            source: triggerSource,
-            explicitButtonAction: null,
-          })
-        : input.taskCode === 'banner_generate'
-          ? {
-              action: 'GENERATE_BANNER' as const,
-              commandToken: '@banner',
-              cleanInstruction: input.prompt,
-              isMetaQuestionAboutCommand: false,
-              blockedNonUserTrigger: false,
-              reason: 'taskCode:banner_generate',
-            }
-          : input.taskCode === 'perspective_compose'
-            ? {
-                action: 'GENERATE_SCENE' as const,
-                commandToken: '@taoanh',
-                cleanInstruction: input.prompt,
-                isMetaQuestionAboutCommand: false,
-                blockedNonUserTrigger: false,
-                reason: 'taskCode:perspective_compose',
-              }
-            : input.taskCode === 'design_edit'
-              ? {
-                  action: (existing.requestType === 'banner' ? 'GENERATE_BANNER' : 'GENERATE_SCENE') as
-                    | 'GENERATE_BANNER'
-                    | 'GENERATE_SCENE',
-                  commandToken: existing.requestType === 'banner' ? '@banner' : '@taoanh',
-                  cleanInstruction: input.prompt,
-                  isMetaQuestionAboutCommand: false,
-                  blockedNonUserTrigger: false,
-                  reason: 'taskCode:design_edit',
-                }
-              : routeDesignCommand({
-                  rawMessage: input.prompt,
-                  source: triggerSource,
-                  explicitButtonAction:
-                    input.chatMode === 'image_generator' &&
-                    triggerSource === 'user_button'
-                      ? existing.requestType === 'banner'
-                        ? 'GENERATE_BANNER'
-                        : 'GENERATE_SCENE'
-                      : null,
-                });
+      : routeDesignCommand({
+          rawMessage: input.prompt,
+          source: triggerSource,
+          explicitButtonAction,
+        });
+
+  if (routeDecision.isEditImageCommand && input.taskCode !== 'design_edit') {
+    input = { ...input, taskCode: 'design_edit' };
+  }
 
   // Extract multi-turn user-confirmed specifications from chat text
   const extraction = extractAndMergeUserChatContext(designContext, input.prompt);

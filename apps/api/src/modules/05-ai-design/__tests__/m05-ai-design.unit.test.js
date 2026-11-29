@@ -867,3 +867,81 @@ test('M05-22: resolveStudioApiConnectionState ignores local_sandbox/autoFallback
   assert.equal(healthyState.activeProviderId, 'google_imagen');
   assert.equal(healthyState.activeModel, 'gemini-2.5-flash');
 });
+
+test('M05-23: Questions mentioning @Banner/@SuaAnh/@TaoAnh NEVER trigger image generation and stay CHAT', () => {
+  const { routeDesignCommand } = require('../command-router.ts');
+  const questions = [
+    '@Banner có cần nhập kích thước không?',
+    'Cho mình hỏi lệnh @Banner dùng để làm gì?',
+    'Khi nào nên dùng @SuaAnh và khi nào dùng @Banner?',
+    '@TaoAnh có tốn nhiều token không?',
+    'Tư vấn giúp mình thiết kế banner khai trương showroom LED',
+  ];
+  for (const q of questions) {
+    const res = routeDesignCommand({ rawMessage: q, source: 'user_input' });
+    assert.equal(res.action, 'CHAT', `Expected CHAT for question: "${q}", got ${res.action}`);
+  }
+});
+
+test('M05-24: @SuaAnh without a source image asks for clarification and NEVER silently falls back to GENERATE_BANNER', () => {
+  const { routeDesignCommand, validateCommandReadiness } = require('../command-router.ts');
+  const routed = routeDesignCommand({
+    rawMessage: '@SuaAnh đổi màu nền sang xanh navy',
+    source: 'user_input',
+  });
+  assert.equal(routed.action, 'GENERATE_SCENE');
+  assert.equal(routed.isEditImageCommand, true);
+
+  const missingSource = validateCommandReadiness({
+    routed,
+    hasSurveyPhoto: false,
+    hasPlacementQuad: false,
+  });
+  assert.equal(missingSource.canExecuteImmediately, false);
+  assert.equal(missingSource.effectiveAction, 'CHAT');
+  assert.deepEqual(missingSource.missingFields, ['survey_photo']);
+  assert.match(missingSource.clarificationReply || '', /@SuaAnh/);
+
+  const withSource = validateCommandReadiness({
+    routed,
+    hasSurveyPhoto: true,
+    hasPlacementQuad: false,
+  });
+  assert.equal(withSource.canExecuteImmediately, true);
+  assert.equal(withSource.effectiveAction, 'GENERATE_SCENE');
+
+  const runnerSrc = fs.readFileSync(
+    path.join(V2_ROOT, 'apps/api/src/modules/05-ai-design/image-job-runner.ts'),
+    'utf8',
+  );
+  assert.equal(
+    runnerSrc.includes("routeDecision.action = 'GENERATE_BANNER'"),
+    false,
+    'image-job-runner must never silently rewrite missing-photo GENERATE_SCENE/@SuaAnh to GENERATE_BANNER',
+  );
+});
+
+test('M05-25: Failed image jobs persist chat turn & failed activeJob, while FE locks source snapshot & blocks double-click', () => {
+  const runnerSrc = fs.readFileSync(
+    path.join(V2_ROOT, 'apps/api/src/modules/05-ai-design/image-job-runner.ts'),
+    'utf8',
+  );
+  const workspaceSrc = fs.readFileSync(
+    path.join(V2_ROOT, 'apps/web/src/modules/05-ai-design/AiDesignWorkspace.tsx'),
+    'utf8',
+  );
+
+  assert.ok(runnerSrc.includes('let jobFailurePersisted = false;'));
+  assert.ok(runnerSrc.includes('chatMessages: updatedChat,'));
+  assert.ok(runnerSrc.includes('await markActiveJobFailed(errMsg)'));
+
+  assert.equal(
+    workspaceSrc.includes("!m.text?.includes('Giữ nguyên ảnh gốc của bạn')"),
+    false,
+    'AiDesignWorkspace must never delete error messages from chatMessages',
+  );
+  assert.ok(workspaceSrc.includes('submitLockRef.current'));
+  assert.ok(workspaceSrc.includes('pendingIdempotencyRef'));
+  assert.ok(workspaceSrc.includes('lockedParentVersionId'));
+  assert.ok(workspaceSrc.includes('lockedSelectedPhotoId'));
+});

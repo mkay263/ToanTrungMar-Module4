@@ -27,6 +27,7 @@ export interface RoutedCommandResult {
   commandToken: string | null;
   cleanInstruction: string;
   isMetaQuestionAboutCommand: boolean;
+  isEditImageCommand?: boolean;
   blockedNonUserTrigger: boolean;
   reason: string;
 }
@@ -55,21 +56,25 @@ export interface CommandReadinessResult {
 const BANNER_COMMAND_PREFIX_REGEX =
   /^\s*(@(?:banner|baneer|tao[\s_-]*banner|tạo[\s_-]*banner|tao[\s_-]*anh[\s_-]*banner|tao[\s_-]*anh[\s_-]*poster|tạo[\s_-]*ảnh[\s_-]*poster|tao[\s_-]*poster|tạo[\s_-]*poster|poster))(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i;
 
+// Prefix regexes for @suaanh / @sửa ảnh (explicit image edit command requiring a source image)
+const EDIT_IMAGE_COMMAND_PREFIX_REGEX =
+  /^\s*(@(?:sua[\s_-]*anh|sửa[\s_-]*ảnh|chinh[\s_-]*anh|chỉnh[\s_-]*ảnh|edit[\s_-]*image))(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i;
+
 // Prefix regexes for @taoanh (including spaced @tao anh / @tạo ảnh)
 const SCENE_COMMAND_PREFIX_REGEX =
   /^\s*(@(?:tao[\s_-]*anh|tạo[\s_-]*ảnh|taoj[\s_-]*anh|draw|render))(?=$|[\s:,\-–—])\s*[:\-–—]?\s*/i;
 
-// Any mention of @banner / @taobanner / @taoanh / @tao anh inside a sentence
+// Any mention of @banner / @taobanner / @taoanh / @suaanh inside a sentence
 const ANY_COMMAND_MENTION_REGEX =
-  /@(?:banner|baneer|tao[\s_-]*banner|tạo[\s_-]*banner|tao[\s_-]*anh[\s_-]*banner|tao[\s_-]*anh[\s_-]*poster|tạo[\s_-]*ảnh[\s_-]*poster|tao[\s_-]*poster|tạo[\s_-]*poster|poster|tao[\s_-]*anh|tạo[\s_-]*ảnh|taoj[\s_-]*anh|draw|render)(?=$|[\s:,\-–—?!.])/i;
+  /@(?:banner|baneer|tao[\s_-]*banner|tạo[\s_-]*banner|tao[\s_-]*anh[\s_-]*banner|tao[\s_-]*anh[\s_-]*poster|tạo[\s_-]*ảnh[\s_-]*poster|tao[\s_-]*poster|tạo[\s_-]*poster|poster|sua[\s_-]*anh|sửa[\s_-]*ảnh|chinh[\s_-]*anh|chỉnh[\s_-]*ảnh|edit[\s_-]*image|tao[\s_-]*anh|tạo[\s_-]*ảnh|taoj[\s_-]*anh|draw|render)(?=$|[\s:,\-–—?!.])/i;
 
-// Detects when the user is asking ABOUT the command rather than executing it
+// Detects when the user is asking a question ABOUT the command rather than executing it
 const META_COMMAND_QUESTION_PATTERNS: RegExp[] = [
-  /\blệnh\s+@(?:tao\s+anh|tạo\s+ảnh|tao\s+banner|tạo\s+banner|\S+)\s+(?:dùng\s+để\s+làm\s+gì|là\s+gì|như\s+thế\s+nào|hoạt\s+động\s+sao|có\s+tác\s+dụng\s+gì)/i,
-  /\b(?:cách\s+dùng|hướng\s+dẫn\s+dùng|giải\s+thích|cho\s+hỏi|hỏi\s+về)\s+(?:lệnh\s+)?@(?:tao\s+anh|tạo\s+ảnh|tao\s+banner|tạo\s+banner|\S+)/i,
-  /^@(?:tao\s+anh|tạo\s+ảnh|tao\s+banner|tạo\s+banner|\S+)\s+(?:dùng\s+để\s+làm\s+gì|là\s+gì|như\s+thế\s+nào|có\s+tác\s+dụng\s+gì|nghĩa\s+là\s+gì)\s*\??$/i,
-  /\bkhi\s+nào\s+(?:thì\s+)?(?:dùng|gọi|sử\s+dụng)\s+(?:lệnh\s+)?@(?:tao\s+anh|tạo\s+ảnh|tao\s+banner|tạo\s+banner|\S+)/i,
-  /\bkhác\s+nhau\s+giữa\s+@(?:tao\s+anh|tạo\s+ảnh|tao\s+banner|tạo\s+banner|\S+)\s+và\s+@(?:tao\s+anh|tạo\s+ảnh|tao\s+banner|tạo\s+banner|\S+)/i,
+  /\?\s*$/,
+  /\b(?:là\s+gì|dùng\s+để|cách\s+dùng|hướng\s+dẫn|giải\s+thích|cho\s+(?:tôi\s+|mình\s+)?hỏi|hỏi\s+(?:về|thêm)|có\s+(?:cần|thể|tốn|nên|khác|hỗ\s+trợ|dùng\s+được)|bao\s+nhiêu|khác\s+nhau|khi\s+nào|như\s+thế\s+nào|tư\s+vấn|nghĩa\s+là\s+gì)\b/i,
+  /\blệnh\s+@(?:tao\s+anh|tạo\s+ảnh|tao\s+banner|tạo\s+banner|sua\s+anh|sửa\s+ảnh|\S+)\s+(?:dùng\s+để\s+làm\s+gì|là\s+gì|như\s+thế\s+nào|hoạt\s+động\s+sao|có\s+tác\s+dụng\s+gì)/i,
+  /\b(?:cách\s+dùng|hướng\s+dẫn\s+dùng|giải\s+thích|cho\s+hỏi|hỏi\s+về)\s+(?:lệnh\s+)?@(?:tao\s+anh|tạo\s+ảnh|tao\s+banner|tạo\s+banner|sua\s+anh|sửa\s+ảnh|\S+)/i,
+  /^@(?:tao\s+anh|tạo\s+ảnh|tao\s+banner|tạo\s+banner|sua\s+anh|sửa\s+ảnh|\S+)\s+(?:dùng\s+để\s+làm\s+gì|là\s+gì|như\s+thế\s+nào|có\s+tác\s+dụng\s+gì|nghĩa\s+là\s+gì)\s*\??$/i,
 ];
 
 /**
@@ -123,6 +128,21 @@ export function routeDesignCommand(input: RouteCommandInput): RoutedCommandResul
       isMetaQuestionAboutCommand: false,
       blockedNonUserTrigger: false,
       reason: 'Matched explicit @taobanner command prefix from user.',
+    };
+  }
+
+  // Rule 3b: Check explicit `@suaanh` / `@sửa ảnh` (requires a source image/version)
+  const editMatch = raw.match(EDIT_IMAGE_COMMAND_PREFIX_REGEX);
+  if (editMatch) {
+    const cleanInstruction = raw.slice(editMatch[0].length).trim();
+    return {
+      action: 'GENERATE_SCENE',
+      commandToken: editMatch[1].toLowerCase(),
+      cleanInstruction,
+      isMetaQuestionAboutCommand: false,
+      isEditImageCommand: true,
+      blockedNonUserTrigger: false,
+      reason: 'Matched explicit @suaanh edit-image command prefix from user.',
     };
   }
 
@@ -180,6 +200,26 @@ export function validateCommandReadiness(input: CommandReadinessInput): CommandR
   }
 
   if (routed.action === 'GENERATE_SCENE') {
+    if (routed.isEditImageCommand) {
+      if (!input.hasSurveyPhoto) {
+        return {
+          canExecuteImmediately: false,
+          effectiveAction: 'CHAT',
+          missingFields: ['survey_photo'],
+          clarificationReply: [
+            'Để thực thi lệnh **`@SuaAnh`** chỉnh sửa ảnh, bạn cần có **ảnh nguồn** (chọn 1 phiên bản ảnh đã tạo như R1/R2 hoặc tải ảnh hiện trạng lên trước).',
+            '• Vui lòng bấm **+ Thêm ảnh** ở cột bên trái hoặc chọn 1 phiên bản ảnh trên thanh lịch sử, sau đó gửi lại lệnh **`@SuaAnh`** kèm yêu cầu chỉnh sửa.',
+          ].join('\n'),
+        };
+      }
+      return {
+        canExecuteImmediately: true,
+        effectiveAction: 'GENERATE_SCENE',
+        missingFields: [],
+        clarificationReply: null,
+      };
+    }
+
     const missing: Array<'survey_photo' | 'placement_position' | 'led_dimensions'> = [];
 
     if (!input.hasSurveyPhoto) {
