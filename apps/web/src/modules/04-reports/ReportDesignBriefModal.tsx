@@ -4,7 +4,7 @@ import React from 'react';
 import { CheckCircle2, Send, X } from 'lucide-react';
 
 export interface ReportDesignBriefModalProps {
-  dialogRef: React.RefObject<HTMLDialogElement | null>;
+  dialogRef: React.RefObject<HTMLDialogElement>;
   websiteLabel?: string;
   startDate?: string;
   endDate?: string;
