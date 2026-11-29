@@ -284,7 +284,10 @@ export default function DashboardPage() {
     if (!cached || !cached.isFresh) {
       void fetchDashboard({ silent: Boolean(cached), signal: controller.signal });
     }
-    void fetchPersonal({ skipCache: true });
+    const cachedPersonal = peekApiCacheEntry<PersonalDashboardPayload>('/api/v1/dashboard/personal');
+    if (!cachedPersonal || !cachedPersonal.isFresh) {
+      void fetchPersonal({ skipCache: Boolean(cachedPersonal) });
+    }
 
     let syncDebounceTimer: number | null = null;
     const unsubscribe = subscribeDataSync(

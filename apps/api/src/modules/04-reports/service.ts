@@ -279,7 +279,7 @@ export async function getScopedReportsDashboard(
   const cacheResult = await getOrComputeScopedCache({
     key: `m04-dash:${scopedUserKey}:${scope.websiteId}:${scope.presetLabelKey}:${fromDateStr}:${toDateStr}:${isCompact ? 'compact' : 'full'}`,
     domains: ['reports', 'leads', 'tracking', 'ads', 'seo_articles', 'seo_reports', 'design', 'websites', 'auth'],
-    ttlMs: 30_000,
+    ttlMs: 120_000,
     bypassCache: options?.bypassCache,
     compute: async () => {
       const roleLeadWhere: Record<string, unknown> =
