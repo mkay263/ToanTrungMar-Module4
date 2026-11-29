@@ -1337,6 +1337,20 @@ export async function processChatDesignRequest(
   const isImageGenerationMode =
     routeDecision.action === 'GENERATE_SCENE' || routeDecision.action === 'GENERATE_BANNER';
 
+  if (
+    !isImageGenerationMode &&
+    input.taskCode === 'design_edit' &&
+    input.chatMode === 'image_generator' &&
+    !routeDecision.isMetaQuestionAboutCommand &&
+    !routeDecision.isEditImageCommand &&
+    (!activePhotoFileData || activePhotoFileData.buffer.length === 0) &&
+    productReferenceBuffers.length === 0
+  ) {
+    throw new Error(
+      'MISSING_REFERENCE_IMAGE_BUFFER: Tác vụ Chỉnh sửa thiết kế đang có yêu cầu chọn 1 phiên bản ảnh cũ hoặc đính kèm ảnh tham chiếu gốc để gửi vào /images/edits.',
+    );
+  }
+
   // MODE 1: CHAT MODEL ONLY ($0.00 - Never auto-creates an AI Image Job on normal chat messages)
   if (!isImageGenerationMode) {
     return runConsultantChatTurn({
