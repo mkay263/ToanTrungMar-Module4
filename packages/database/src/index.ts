@@ -128,15 +128,44 @@ function normalizeRuntimeSqliteUrl(rawUrl: string | undefined, repoRoot: string)
   return trimmed;
 }
 
+export function normalizePostgresConnectionUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!/^postgres(ql)?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (!parsed.searchParams.has('connection_limit')) {
+      parsed.searchParams.set('connection_limit', '15');
+    }
+    if (!parsed.searchParams.has('pool_timeout')) {
+      parsed.searchParams.set('pool_timeout', '20');
+    }
+    if (!parsed.searchParams.has('connect_timeout')) {
+      parsed.searchParams.set('connect_timeout', '15');
+    }
+    if (parsed.hostname.includes('-pooler') && !parsed.searchParams.has('pgbouncer')) {
+      parsed.searchParams.set('pgbouncer', 'true');
+    }
+    return parsed.toString();
+  } catch {
+    return trimmed;
+  }
+}
+
 const repoRootDir = resolveRepoRoot();
 loadRootEnvFallbackIfUnset(repoRootDir);
 
-const explicitPostgresUrl =
+const rawExplicitPostgresUrl =
   process.env.USE_POSTGRES_TRIAL === '1' && process.env.PG_DATABASE_URL
     ? process.env.PG_DATABASE_URL
     : process.env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(process.env.DATABASE_URL)
       ? process.env.DATABASE_URL
       : null;
+
+const explicitPostgresUrl = rawExplicitPostgresUrl
+  ? normalizePostgresConnectionUrl(rawExplicitPostgresUrl)
+  : null;
 
 const resolvedDbUrl =
   explicitPostgresUrl ?? normalizeRuntimeSqliteUrl(process.env.DATABASE_URL, repoRootDir);

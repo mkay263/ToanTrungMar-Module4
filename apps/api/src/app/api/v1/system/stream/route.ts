@@ -8,6 +8,54 @@ import { countUnreadNotificationsFast } from '../../../../../core/notifications/
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+const MAX_SSE_CONNECTIONS_PER_USER = 3;
+
+interface ActiveSseEntry {
+  id: number;
+  close: () => void;
+}
+
+const globalSseRegistry = globalThis as unknown as {
+  __toantrungActiveSseStreams?: Map<number, ActiveSseEntry[]>;
+  __toantrungNextSseId?: number;
+};
+
+function getSseRegistry(): Map<number, ActiveSseEntry[]> {
+  if (!globalSseRegistry.__toantrungActiveSseStreams) {
+    globalSseRegistry.__toantrungActiveSseStreams = new Map();
+  }
+  return globalSseRegistry.__toantrungActiveSseStreams;
+}
+
+function registerUserSseStream(userId: number, close: () => void): () => void {
+  const registry = getSseRegistry();
+  const id = (globalSseRegistry.__toantrungNextSseId ?? 0) + 1;
+  globalSseRegistry.__toantrungNextSseId = id;
+
+  const list = registry.get(userId) ?? [];
+  while (list.length >= MAX_SSE_CONNECTIONS_PER_USER) {
+    const oldest = list.shift();
+    try {
+      oldest?.close();
+    } catch {
+      // ignore close error on stale stream
+    }
+  }
+  list.push({ id, close });
+  registry.set(userId, list);
+
+  return () => {
+    const current = registry.get(userId);
+    if (!current) return;
+    const filtered = current.filter((item) => item.id !== id);
+    if (filtered.length === 0) {
+      registry.delete(userId);
+    } else {
+      registry.set(userId, filtered);
+    }
+  };
+}
+
 export async function GET(req: Request) {
   const auth = await requireAuthenticatedSession(req, { requireCsrf: false });
   if (!auth.ok) return auth.response;
@@ -18,6 +66,7 @@ export async function GET(req: Request) {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let closed = false;
+      let unregisterStream: (() => void) | null = null;
 
       const safeEnqueue = (chunk: string) => {
         if (closed) return;
@@ -76,12 +125,18 @@ export async function GET(req: Request) {
         closed = true;
         clearInterval(keepAliveTimer);
         unsubscribe();
+        unregisterStream?.();
+        unregisterStream = null;
         try {
           controller.close();
         } catch {
           // already closed
         }
       };
+
+      unregisterStream = registerUserSseStream(auth.user.id, () => {
+        cleanupFn?.();
+      });
 
       if (req.signal) {
         if (req.signal.aborted) {
