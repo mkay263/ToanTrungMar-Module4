@@ -19,6 +19,7 @@ import {
 import {
   CheckCircle2,
   Coins,
+  FolderKanban,
   FolderOpen,
   Image as ImageIcon,
   Layers,
