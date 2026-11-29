@@ -1218,6 +1218,7 @@ export function TrackingWorkspace() {
           {activeSection === 'channels' && (
             <TrackingChannelsSection
               channelRows={channelRows}
+              sourceMediumRows={data?.charts.sourceMediumRows || []}
               ga4ExcelCalc={ga4ExcelCalc}
               searchTerm={searchTerm}
             />
@@ -1365,6 +1366,7 @@ export function TrackingWorkspace() {
             setActiveSection={(sec) => setActiveSection(sec)}
             data={data}
             ads={ads}
+            adsSeries={adsSeries}
             campTable={campTable}
             adsConnected={adsConnected}
             adsFallbackText={adsFallbackText}
@@ -1375,6 +1377,7 @@ export function TrackingWorkspace() {
             setAdsMetricSecondary={() => {}}
             compareEnabled={compareEnabled}
             scope={scope}
+            updateScope={updateScope}
             adsScopeMode={adsScopeMode}
             setAdsScopeMode={setAdsScopeMode}
             setAdsPage={setAdsPage}
