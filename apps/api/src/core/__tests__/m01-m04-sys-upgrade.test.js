@@ -376,8 +376,12 @@ test('M03-06 & M03-10: Kiểm duyệt AI chống số bịa VÀ chống gán nh�
 });
 
 test('M03-09: Xuất báo cáo SEO chuẩn OpenXML .docx và .xlsx khớp 100% nội dung và số liệu Snapshot', () => {
-  const seoServicePath = path.join(REPO_ROOT, 'apps/api/src/modules/03-keywords-ads/seo-report.service.ts');
-  const seoServiceCode = fs.readFileSync(seoServicePath, 'utf8');
+  const seoDir = path.join(REPO_ROOT, 'apps/api/src/modules/03-keywords-ads');
+  const seoServiceCode = ['seo-report.service.ts', 'seo-report-exporters.ts']
+    .map((f) => path.join(seoDir, f))
+    .filter((p) => fs.existsSync(p))
+    .map((p) => fs.readFileSync(p, 'utf8'))
+    .join('\n');
   assert.ok(seoServiceCode.includes('exportSeoReportDocxBuffer'));
   assert.ok(seoServiceCode.includes('exportSeoReportXlsxBuffer'));
   assert.ok(seoServiceCode.includes('Top_Trang_Dich'));
