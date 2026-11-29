@@ -216,7 +216,7 @@ export interface M04LeadForProductAgg {
   id: number;
   pipelineStatus: string;
   isSpam: boolean;
-  spamReviewStatus: string | null;
+  spamReviewStatus?: string | null;
   projectName: string | null;
   firstQuoteSentAt: Date | null;
   updatedAt: Date;
@@ -242,13 +242,14 @@ export interface M04ActiveProductRow {
   unit: string | null;
 }
 
-export function aggregateM04ProductCatalog(params: {
-  leads: M04LeadForProductAgg[];
+export function aggregateM04ProductCatalog<T extends M04LeadForProductAgg>(params: {
+  leads: T[];
   allActiveProducts: M04ActiveProductRow[];
   nowMs: number;
-  hasQuoteEvidence: (l: M04LeadForProductAgg) => boolean;
+  anonymized: boolean;
+  hasQuoteEvidence: (l: T) => boolean;
 }) {
-  const { leads, allActiveProducts, nowMs, hasQuoteEvidence } = params;
+  const { leads, allActiveProducts, nowMs, anonymized, hasQuoteEvidence } = params;
   let unclassifiedProductLeadCount = 0;
   let multiProductLeadCount = 0;
   type InternalProdAgg = {
@@ -524,7 +525,8 @@ export function aggregateM04ProductCatalog(params: {
     unclassifiedCatalogRow,
     classifiedProductRows,
     byProduct,
-    byProductCategory,
+    byProductCatalog,
+    productCategorySummaries,
     unclassifiedProductHints,
   };
 }

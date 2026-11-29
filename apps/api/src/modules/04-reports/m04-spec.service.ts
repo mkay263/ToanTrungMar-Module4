@@ -41,6 +41,7 @@ import { getGoogleAdsLiveSnapshotNonBlocking } from '../02-tracking-sync/gads-li
 import { mergeCanonicalAdsCampaignDailyMetrics } from '../../core/unified-ads-metrics';
 
 import {
+  GRANULARITY_LABELS,
   aggregateM04ProductCatalog,
   enumeratePeriodBuckets,
   getBucketMetaForYmd,
@@ -628,14 +629,16 @@ export async function getM04ResultsReportSpec(
   const {
     unclassifiedProductLeadCount,
     multiProductLeadCount,
-    allCatalogMappedRows,
+    classifiedProductRows,
     byProduct,
-    byProductCategory,
+    byProductCatalog,
+    productCategorySummaries,
     unclassifiedProductHints,
   } = aggregateM04ProductCatalog({
     leads,
     allActiveProducts,
     nowMs,
+    anonymized,
     hasQuoteEvidence,
   });
 
