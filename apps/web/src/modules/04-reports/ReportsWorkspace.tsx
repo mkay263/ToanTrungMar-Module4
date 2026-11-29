@@ -912,6 +912,11 @@ export function ReportsWorkspace() {
     data?.metrics.validAttributedAdLeadCount ?? data?.metrics.validAdLeadCount ?? 0;
   const trackingAdsHref = `/tracking?section=ads_campaigns&websiteId=${encodeURIComponent(scope.websiteId || 'all')}`;
 
+  const totalProductCatalogCount = useMemo(() => {
+    const rows = data?.tables.byProductCatalog || [];
+    return rows.filter((r) => !r.isUnclassifiedProduct).length;
+  }, [data]);
+
   const navTopItems: VerticalNavItem[] = useMemo(() => [], []);
 
   const navGroups: VerticalNavGroup[] = useMemo(() => {
@@ -939,7 +944,10 @@ export function ReportsWorkspace() {
         },
         {
           id: 'products',
-          label: '25 Mặt hàng Toàn Trung',
+          label:
+            totalProductCatalogCount > 0
+              ? `${totalProductCatalogCount} Mặt hàng Toàn Trung`
+              : 'Mặt hàng Toàn Trung',
           icon: Package,
           badge: classifiedProductRows.length > 0 ? classifiedProductRows.length : null,
         },

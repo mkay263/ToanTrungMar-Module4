@@ -486,10 +486,13 @@ export async function generateScopedReportExportBuffer(
     },
     {
       name: 'NhuCauSanPham',
-      title: `PHÂN TÍCH ĐỦ 25 MẶT HÀNG TOÀN TRUNG — ${m04Spec.scope.websiteLabel}`,
+      title: `PHÂN TÍCH ĐỦ ${fullCatalogRows.filter((p) => !p.isUnclassifiedProduct).length} MẶT HÀNG TOÀN TRUNG — ${m04Spec.scope.websiteLabel}`,
       metadata: [
         { label: 'Kỳ báo cáo', value: `${m04Spec.scope.startDate} đến ${m04Spec.scope.endDate}` },
-        { label: 'Phân nhóm chuẩn', value: 'Màn hình LED (8) · Bảng điện tử (12) · Nhu cầu khác (5) + Tách riêng Chưa gắn mã' },
+        {
+          label: 'Phân nhóm chuẩn',
+          value: `Màn hình LED (${fullCatalogRows.filter((p) => p.categoryGroup === 'led_screen').length}) · Bảng điện tử (${fullCatalogRows.filter((p) => p.categoryGroup === 'electronic_board').length}) · Nhu cầu khác (${fullCatalogRows.filter((p) => p.categoryGroup === 'other').length}) + Tách riêng Chưa gắn mã`,
+        },
       ],
       columns: [
         { header: 'Mã SP', key: 'productCode', width: 22, type: 'string' },
@@ -531,7 +534,7 @@ export async function generateScopedReportExportBuffer(
       summaryRow: {
         productCode: 'TỔNG CỘNG',
         categoryLabel: '',
-        productName: `${fullCatalogRows.length} dòng (25 mã chuẩn + chưa phân loại)`,
+        productName: `${fullCatalogRows.length} dòng (${fullCatalogRows.filter((p) => !p.isUnclassifiedProduct).length} mã chuẩn + chưa phân loại)`,
         unit: '',
         leadCount: fullCatalogRows.reduce((s, p) => s + p.leadCount, 0),
         validCount: fullCatalogRows.reduce((s, p) => s + p.validCount, 0),
@@ -543,7 +546,7 @@ export async function generateScopedReportExportBuffer(
         winRate: 0,
       },
       footerNotes: [
-        'Dòng CHUA_GAN_MA tách riêng các hồ sơ chưa chọn mã sản phẩm trên lead_products để đảm bảo số liệu 25 mặt hàng chính xác tuyệt đối.',
+        `Dòng CHUA_GAN_MA tách riêng các hồ sơ chưa chọn mã sản phẩm trên lead_products để đảm bảo số liệu ${fullCatalogRows.filter((p) => !p.isUnclassifiedProduct).length} mặt hàng chính xác tuyệt đối.`,
       ],
     },
     {
