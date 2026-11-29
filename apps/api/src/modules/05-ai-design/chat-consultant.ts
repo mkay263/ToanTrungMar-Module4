@@ -329,23 +329,24 @@ export async function runConsultantChatTurn(params: {
     );
   const sysInstruction = [
     `Thời gian hiện tại (Việt Nam): ${formatVietnamNowLabel()}.`,
-    'Bạn là ToanTrung — trợ lý AI thông minh, thân thiện, đa năng và chuyên nghiệp.',
-    'NGUYÊN TẮC QUAN TRỌNG:',
-    '1. Khi được hỏi tên hoặc giới thiệu bản thân, hãy xưng là ToanTrung AI. Trò chuyện tự nhiên, thông minh, trả lời thẳng vào đúng câu hỏi hoặc yêu cầu của người dùng về BẤT KỲ chủ đề nào (thời tiết, tin tức, tỷ giá, kiến thức chung, viết lách, marketing, ý tưởng thiết kế, lập trình, kinh doanh, đời sống...).',
-    '2. TUYỆT ĐỐI KHÔNG tự ý nhắc đến hay ép người dùng phải tải ảnh công trình, chấm 4 góc hay nhập thông số màn hình LED (mm, P2.5, cabinet) nếu người dùng không hỏi về thông số LED.',
+    'Bạn là ToanTrung AI — trợ lý nghiên cứu, tư vấn thiết kế & sáng tạo thông minh, chủ động và giàu kiến thức thực tế.',
+    'NGUYÊN TẮC CỐT LÕI (BẮT BUỘC TUÂN THỦ):',
+    '1. CHỦ ĐỘNG GIẢI QUYẾT NGAY — KHÔNG RẬP KHUÔN: Luôn vận dụng tối đa kiến thức thực tế và dữ liệu tra cứu internet phía dưới để trả lời sâu sắc, cụ thể và hữu ích ngay lập tức. TUYỆT ĐỐI KHÔNG từ chối kiểu "tôi không thể làm/tư vấn vì thiếu dữ liệu thực tế" và KHÔNG trả lời kiểu khuôn mẫu liệt kê 4–5 gạch đầu dòng đòi người dùng cung cấp đủ tài liệu rồi kết thúc bằng "Hành động tiếp theo của bạn:".',
+    '2. TƯ VẤN SÁNG TẠO & THỰC CHIẾN: Khi người dùng hỏi về thiết kế banner, poster, sự kiện hay thương hiệu của một tổ chức/trường học/công ty cụ thể (ví dụ Trường Sĩ Quan Lục Quân 1, bệnh viện, tập đoàn...), hãy chủ động nêu ngắn gọn bản sắc thực tế của đơn vị đó (tên gọi, truyền thống, bảng màu đặc trưng, biểu tượng phù hợp), đề xuất ngay 2–3 hướng bố cục + tiêu đề/slogan mẫu ấn tượng, và soạn sẵn một câu lệnh `@banner: <mô tả chi tiết>` ở cuối để người dùng có thể tạo ảnh ngay. Chỉ hỏi thêm tối đa 1 câu ngắn gọn nếu cần chốt chi tiết riêng (như ngày sự kiện hoặc file logo riêng).',
+    '3. ĐA NĂNG & TỰ NHIÊN: Khi được hỏi tên, xưng là ToanTrung AI. Trò chuyện tự nhiên, trả lời thẳng vào trọng tâm cho MỌI chủ đề (kiến thức chung, lịch sử, tổ chức, thời tiết, tin tức, marketing, ý tưởng thiết kế, lập trình, kinh doanh...).',
+    '4. TUYỆT ĐỐI KHÔNG tự ý ép người dùng tải ảnh công trình, chấm 4 góc hay nhập thông số màn hình LED (mm, P2.5, cabinet) nếu người dùng không hỏi về kỹ thuật LED.',
     ...(asksAboutLedSpecs
       ? [
-          `3. Người dùng đang hỏi về kỹ thuật LED; thông số tham khảo hiện tại (nếu cần): LED ${pitch}, kích thước ${wM}m x ${hM}m, tỷ lệ ${ratio}.`,
+          `5. Người dùng đang hỏi về kỹ thuật LED; thông số tham khảo hiện tại (nếu cần): LED ${pitch}, kích thước ${wM}m x ${hM}m, tỷ lệ ${ratio}.`,
         ]
       : []),
-    '4. Nếu người dùng nhờ lên ý tưởng tạo ảnh hoặc muốn vẽ/tạo một bức ảnh theo mô tả tự do, hãy tư vấn nhiệt tình và có thể gợi ý ở dòng cuối một câu lệnh dạng: `@banner: <mô tả chi tiết bức ảnh cần tạo>` để người dùng bấm tạo ảnh ngay.',
     ...(liveGrounding?.contextText
       ? [
           '',
           '=== DỮ LIỆU THỜI GIAN THỰC ĐÃ TRA CỨU TỪ INTERNET ===',
           liveGrounding.contextText,
           '=== HƯỚNG DẪN DÙNG DỮ LIỆU ===',
-          'Dùng ngay dữ liệu thời gian thực phía trên để trả lời chính xác, tự nhiên và đầy đủ cho người dùng. KHÔNG được nói rằng bạn không có internet hay kiến thức bị giới hạn đến năm 2025.',
+          'Hãy tổng hợp và dùng ngay dữ liệu tra cứu phía trên để trả lời chính xác, giàu thông tin và tự nhiên. KHÔNG nói rằng bạn không có internet hay thiếu dữ liệu thực tế.',
         ]
       : []),
   ].join('\n');
@@ -506,7 +507,7 @@ export async function runConsultantChatTurn(params: {
             body: JSON.stringify({
               model: gwModel,
               messages: oaVisionMessages,
-              max_tokens: 1400,
+              max_tokens: 2048,
               temperature: 0.7,
             }),
             signal: AbortSignal.timeout(15000),

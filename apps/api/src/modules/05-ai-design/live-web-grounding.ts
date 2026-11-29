@@ -84,6 +84,42 @@ const FX_INTENT_REGEX =
 const WEB_NEWS_INTENT_REGEX =
   /(?:\b(?:tin\s*tức|báo\s*mới|giá\s*vàng|giá\s*xăng|giá\s*dầu|tỷ\s*số|lịch\s*thi\s*đấu|chứng\s*khoán|vn-?index|bitcoin|crypto)\b|\b(?:thời\s*tiết|nhiệt\s*độ|tỷ\s*giá)\b.*?\b(?:hôm\s*nay|hiện\s*tại|mới\s*nhất)\b|\b(?:tra\s*cứu|tìm\s*kiếm|cập\s*nhật)\s+(?:tin|giá|thời\s*tiết|tỷ\s*giá|thông\s*tin\s+mới))/i;
 
+const ENTITY_RESEARCH_INTENT_REGEX =
+  /(?:trường|đại\s*học|học\s*viện|công\s*ty|tập\s*đoàn|doanh\s*nghiệp|bệnh\s*viện|ngân\s*hàng|khách\s*sạn|nhà\s*máy|khu\s*công\s*nghiệp|ủy\s*ban|ubnd|quân\s*đội|lục\s*quân|hải\s*quân|không\s*quân|công\s*an|bộ\s*quốc\s*phòng|hội\s*nghị|lễ\s*kỷ\s*niệm|khai\s*trương|thương\s*hiệu|logo|slogan|khẩu\s*hiệu|lịch\s*sử|thành\s*lập|địa\s*chỉ|là\s*gì|là\s*ai|ở\s*đâu|khi\s*nào|tìm\s*hiểu|tra\s*cứu|tìm\s*kiếm|giới\s*thiệu\s*về|thông\s*tin\s*về|wikipedia|search|google)/i;
+
+const PROPER_NOUN_PHRASE_REGEX =
+  /(?:^|\s)[A-ZĐÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ][a-zđàáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]+(?:\s+[A-ZĐÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ0-9][a-zđàáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ0-9]*){1,}/;
+
+export function shouldTriggerWebResearch(userPrompt: string): boolean {
+  const trimmed = (userPrompt || '').trim();
+  if (trimmed.length < 4) return false;
+  if (WEATHER_INTENT_REGEX.test(trimmed) || FX_INTENT_REGEX.test(trimmed)) return true;
+  if (WEB_NEWS_INTENT_REGEX.test(trimmed)) return true;
+  if (ENTITY_RESEARCH_INTENT_REGEX.test(trimmed)) return true;
+  // Trigger on multi-word capitalized proper nouns (excluding pure greetings)
+  if (PROPER_NOUN_PHRASE_REGEX.test(trimmed) && !/^(?:xin\s*chào|chào\s*bạn|hello|hi)\b/i.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+export function extractCleanSearchQuery(userPrompt: string): string {
+  const cleaned = (userPrompt || '')
+    .replace(/@(?:taoanhposter|taobanner|taoanh|suaanh|banner|baneer)\b\s*:?/gi, ' ')
+    .replace(
+      /\b(?:hãy|giúp\s*(?:tôi|mình|em|anh|chị)|cho\s*(?:tôi|mình|em|anh|chị)|bạn\s*(?:hãy|có\s*thể)?|tư\s*vấn|lên\s*ý\s*tưởng|gợi\s*ý|thiết\s*kế|tạo|làm|vẽ|viết|soạn|tra\s*cứu|tìm\s*hiểu|tìm\s*kiếm|cho\s*biết|hỏi\s*về|thông\s*tin\s*về|giới\s*thiệu\s*về|một|cái|chiếc|ảnh|hình\s*ảnh|banner|poster|backdrop|phối\s*cảnh|màn\s*hình\s*led|chuyên\s*nghiệp|đẹp|cho|của|về|với|nhé|nha|giùm|đi)\b/gi,
+      ' ',
+    )
+    .replace(/[?!.,;:"'()[\]{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (cleaned.length >= 3) {
+    return cleaned.slice(0, 120);
+  }
+  return (userPrompt || '').trim().slice(0, 120);
+}
+
 function normalizeVi(text: string): string {
   return (text || '')
     .normalize('NFD')
@@ -317,7 +353,7 @@ async function fetchDuckDuckGoSnippets(query: string): Promise<string[]> {
 
 async function fetchWikipediaViSnippets(query: string): Promise<string[]> {
   try {
-    const url = `https://vi.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&srlimit=2`;
+    const url = `https://vi.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&srlimit=3`;
     const res = await fetch(url, {
       headers: {
         'User-Agent': 'ToanTrung-AI/1.0',
@@ -329,13 +365,38 @@ async function fetchWikipediaViSnippets(query: string): Promise<string[]> {
       query?: { search?: Array<{ title?: string; snippet?: string }> };
     };
     const items = json.query?.search || [];
-    return items
-      .map((item) => {
-        const title = (item.title || '').trim();
-        const snippet = decodeHtmlEntities(item.snippet || '');
-        return title && snippet ? `${title}: ${snippet}` : '';
-      })
-      .filter(Boolean);
+    if (items.length === 0) return [];
+
+    const results: string[] = [];
+    const topTitle = (items[0]?.title || '').trim();
+    if (topTitle) {
+      try {
+        const sumRes = await fetch(
+          `https://vi.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle.replace(/\s+/g, '_'))}`,
+          {
+            headers: { 'User-Agent': 'ToanTrung-AI/1.0' },
+            signal: AbortSignal.timeout(3500),
+          },
+        );
+        if (sumRes.ok) {
+          const sumJson = (await sumRes.json()) as { title?: string; extract?: string };
+          if (sumJson.extract && sumJson.extract.trim().length > 20) {
+            results.push(`${sumJson.title || topTitle}: ${sumJson.extract.trim().slice(0, 650)}`);
+          }
+        }
+      } catch {
+        // fallback to search snippets below
+      }
+    }
+
+    for (const item of items.slice(results.length > 0 ? 1 : 0)) {
+      const title = (item.title || '').trim();
+      const snippet = decodeHtmlEntities(item.snippet || '');
+      if (title && snippet) {
+        results.push(`${title}: ${snippet}`);
+      }
+    }
+    return results;
   } catch {
     return [];
   }
@@ -382,12 +443,13 @@ export async function gatherLiveWebGrounding(
 
   const wantsWeather = WEATHER_INTENT_REGEX.test(trimmed);
   const wantsFx = FX_INTENT_REGEX.test(trimmed);
-  const wantsWebOrNews = WEB_NEWS_INTENT_REGEX.test(trimmed) || wantsWeather || wantsFx;
+  const wantsResearch = shouldTriggerWebResearch(trimmed);
 
-  if (!wantsWeather && !wantsFx && !wantsWebOrNews) {
+  if (!wantsWeather && !wantsFx && !wantsResearch) {
     return null;
   }
 
+  const searchQuery = extractCleanSearchQuery(trimmed);
   const tasks: Array<Promise<{ source: string; text: string | null }>> = [];
 
   if (wantsWeather) {
@@ -400,29 +462,26 @@ export async function gatherLiveWebGrounding(
       fetchLiveExchangeRateContext().then((text) => ({ source: 'ExchangeRate-API', text }))
     );
   }
-  if (wantsWebOrNews) {
+  if (wantsResearch) {
     tasks.push(
-      fetchDuckDuckGoSnippets(trimmed).then(async (list) => {
-        if (list.length > 0) {
-          return {
-            source: 'DuckDuckGo',
-            text: `🔎 Kết quả tìm kiếm Web:\n${list.map((s) => `- ${s}`).join('\n')}`,
-          };
-        }
-        const wikiList = await fetchWikipediaViSnippets(trimmed);
-        return {
-          source: 'Wikipedia VI',
-          text:
-            wikiList.length > 0
-              ? `📚 Thông tin tham khảo Wikipedia:\n${wikiList.map((s) => `- ${s}`).join('\n')}`
-              : null,
-        };
-      })
+      fetchWikipediaViSnippets(searchQuery).then((wikiList) => ({
+        source: 'Wikipedia VI',
+        text:
+          wikiList.length > 0
+            ? `📚 Thông tin tham khảo Wikipedia:\n${wikiList.map((s) => `- ${s}`).join('\n')}`
+            : null,
+      }))
     );
     tasks.push(
-      fetchGoogleNewsRss(trimmed).then((list) => ({
+      fetchDuckDuckGoSnippets(searchQuery).then((list) => ({
+        source: 'DuckDuckGo',
+        text: list.length > 0 ? `🔎 Kết quả tìm kiếm Web:\n${list.map((s) => `- ${s}`).join('\n')}` : null,
+      }))
+    );
+    tasks.push(
+      fetchGoogleNewsRss(searchQuery).then((list) => ({
         source: 'Google News',
-        text: list.length > 0 ? `📰 Tin tức mới liên quan:\n${list.join('\n')}` : null,
+        text: list.length > 0 ? `📰 Tin tức liên quan:\n${list.join('\n')}` : null,
       }))
     );
   }
