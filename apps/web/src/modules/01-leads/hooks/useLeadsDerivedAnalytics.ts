@@ -9,6 +9,10 @@ import type {
 } from '@toantrung/contracts';
 import { saveRouteState } from '@/core/http/route-state';
 import {
+  resolvePresetDatesClient,
+  type StandardDatePreset,
+} from '@/components/common/StandardDateRangeDropdown';
+import {
   buildLeadsFraudIndex,
   evaluateLeadFraudCriteria,
   extractScheduledFollowUpDate,
@@ -23,10 +27,10 @@ export interface UseLeadsDerivedAnalyticsParams {
   user: SessionUserDto | null;
   slaUnreceivedHours: number;
   slaStagnantDays: number;
-  dateRangePreset: 'ALL' | 'TODAY' | '7D' | '30D' | 'THIS_MONTH' | 'CUSTOM';
+  dateRangePreset: StandardDatePreset;
   customStartDate: string;
   customEndDate: string;
-  statusFilter: 'all' | PipelineStatus;
+  statusFilter: string;
   sourceWebsiteFilter: string;
   specialAlertFilter: 'none' | 'all_alerts' | 'active_dup' | 'won_returning' | 'lost_returning' | 'spam_probe';
   reminderFilter: 'none' | 'all_reminders' | 'unreceived' | 'stagnant_3d' | 'quote_unresponded' | 'scheduled_due';
@@ -37,13 +41,13 @@ export interface UseLeadsDerivedAnalyticsParams {
   includeSpam: boolean;
   salesIdFilter: string;
   productIdFilter: string;
-  b2bHorizonFilter: 'all' | 'any_long_cycle' | B2bFollowUpHorizonKey;
+  b2bHorizonFilter: string;
   searchQuery: string;
   pageSize: number;
   currentPage: number;
   setCurrentPage: (p: number) => void;
   urlFiltersHydrated: boolean;
-  viewMode: 'table' | 'kanban';
+  viewMode: 'table' | 'kanban' | 'reminders';
   scope?: unknown;
 }
 
