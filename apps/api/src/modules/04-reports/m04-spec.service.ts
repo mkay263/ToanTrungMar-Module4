@@ -769,19 +769,29 @@ export async function getM04ResultsReportSpec(
       return b.leadCount - a.leadCount;
     });
 
-  // Phân tích theo Kênh marketing chuẩn hóa (C04: tách khỏi hình thức liên hệ, không tự gán Organic/Direct)
+  // Phân tích theo Kênh nguồn: ưu tiên nguồn Marketing có tracking (Google Ads/Facebook Ads/SEO...),
+  // nếu là Lead từ Form không gắn UTM hoặc nhập tay qua Hotline/Zalo/Facebook thì hiển thị rõ theo kênh liên hệ thực tế.
   const chMap = new Map<
     string,
     { channel: string; leadCount: number; validCount: number; quotedCount: number; wonCount: number }
   >();
   for (const l of leads) {
-    const ch = normalizeMarketingChannelDisplay({
+    const trackedCh = normalizeMarketingChannelDisplay({
       marketingSource: l.tracking?.marketingSource,
       utmSource: l.tracking?.utmSource,
       utmMedium: l.tracking?.utmMedium,
       gclid: l.tracking?.gclid,
       contactChannel: l.contactChannel,
     });
+    const fallbackContactCh = l.contactChannel
+      ? formatContactChannelClean(l.contactChannel as ContactChannel)
+      : 'Chưa xác định';
+    const ch =
+      trackedCh !== 'Chưa xác định'
+        ? trackedCh
+        : fallbackContactCh !== 'Chưa xác định'
+          ? fallbackContactCh
+          : 'Chưa xác định';
     const cur = chMap.get(ch) || {
       channel: ch,
       leadCount: 0,
