@@ -948,3 +948,26 @@ test('M05-25: Failed image jobs persist chat turn & failed activeJob, while FE l
   assert.ok(workspaceSrc.includes('lockedParentVersionId'));
   assert.ok(workspaceSrc.includes('lockedSelectedPhotoId'));
 });
+
+test('M05-26: Live web grounding triggers on Vietnamese organizations/entities and extracts clean search queries', () => {
+  const {
+    shouldTriggerWebResearch,
+    extractCleanSearchQuery,
+  } = require(path.join(V2_ROOT, 'apps/api/src/modules/05-ai-design/live-web-grounding.ts'));
+
+  assert.equal(
+    shouldTriggerWebResearch('Tư vấn giúp tôi làm banner cho Trường Sĩ Quan Lục Quân 1'),
+    true,
+    'Named Vietnamese institutions must trigger live web/Wikipedia research',
+  );
+  assert.equal(
+    shouldTriggerWebResearch('Xin chào bạn'),
+    false,
+    'Simple greetings should not trigger unnecessary web requests',
+  );
+  const cleaned = extractCleanSearchQuery('Tư vấn giúp tôi làm banner cho Trường Sĩ Quan Lục Quân 1');
+  assert.ok(
+    /Trường Sĩ Quan Lục Quân 1/i.test(cleaned),
+    `Expected clean entity query to contain "Trường Sĩ Quan Lục Quân 1", got "${cleaned}"`,
+  );
+});
