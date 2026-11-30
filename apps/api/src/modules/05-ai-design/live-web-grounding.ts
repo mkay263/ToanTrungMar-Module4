@@ -91,7 +91,7 @@ const PROPER_NOUN_PHRASE_REGEX =
   /(?:^|\s)[A-ZĐÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ][a-zđàáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]+(?:\s+[A-ZĐÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ0-9][a-zđàáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ0-9]*){1,}/;
 
 const TRIVIAL_NON_SEARCH_REGEX =
-  /^(?:xin\s*chào|chào(?:\s*bạn|\s*em|\s*anh|\s*chị)?|hi|hello|hey|alo|ok|oke|okay|ừ|ừm|dạ|vâng|cảm\s*ơn|thanks?|tuyệt(?:\s*vời)?|được(?:\s*rồi)?|tốt|hay(?:\s*quá)?|test|ping)[\s!.,?]*$/i;
+  /^(?:(?:xin\s*)?chào(?:\s*(?:bạn|em|anh|chị|mọi\s*người))?|hi|hello|hey|alo|ok|oke|okay|ừ|ừm|dạ|vâng|cảm\s*ơn(?:\s*(?:bạn|em|anh|chị|nhiều))?|thanks?|tuyệt(?:\s*vời)?|được(?:\s*rồi)?|tốt|hay(?:\s*quá)?|test|ping)[\s!.,?]*$/i;
 
 const PURE_MATH_REGEX = /^\s*\d+(?:[.,]\d+)?\s*[+\-*/x×:]\s*\d+(?:[.,]\d+)?\s*[=?]?\s*$/i;
 
