@@ -90,17 +90,24 @@ const ENTITY_RESEARCH_INTENT_REGEX =
 const PROPER_NOUN_PHRASE_REGEX =
   /(?:^|\s)[A-ZĐÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ][a-zđàáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]+(?:\s+[A-ZĐÀÁẢÃẠĂẮẰẲẴẶÂẤẦẨẪẬÈÉẺẼẸÊẾỀỂỄỆÌÍỈĨỊÒÓỎÕỌÔỐỒỔỖỘƠỚỜỞỠỢÙÚỦŨỤƯỨỪỬỮỰỲÝỶỸỴ0-9][a-zđàáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ0-9]*){1,}/;
 
+const TRIVIAL_NON_SEARCH_REGEX =
+  /^(?:xin\s*chào|chào(?:\s*bạn|\s*em|\s*anh|\s*chị)?|hi|hello|hey|alo|ok|oke|okay|ừ|ừm|dạ|vâng|cảm\s*ơn|thanks?|tuyệt(?:\s*vời)?|được(?:\s*rồi)?|tốt|hay(?:\s*quá)?|test|ping)[\s!.,?]*$/i;
+
+const PURE_MATH_REGEX = /^\s*\d+(?:[.,]\d+)?\s*[+\-*/x×:]\s*\d+(?:[.,]\d+)?\s*[=?]?\s*$/i;
+
 export function shouldTriggerWebResearch(userPrompt: string): boolean {
   const trimmed = (userPrompt || '').trim();
   if (trimmed.length < 4) return false;
+  if (TRIVIAL_NON_SEARCH_REGEX.test(trimmed) || PURE_MATH_REGEX.test(trimmed)) {
+    return false;
+  }
   if (WEATHER_INTENT_REGEX.test(trimmed) || FX_INTENT_REGEX.test(trimmed)) return true;
   if (WEB_NEWS_INTENT_REGEX.test(trimmed)) return true;
   if (ENTITY_RESEARCH_INTENT_REGEX.test(trimmed)) return true;
-  // Trigger on multi-word capitalized proper nouns (excluding pure greetings)
-  if (PROPER_NOUN_PHRASE_REGEX.test(trimmed) && !/^(?:xin\s*chào|chào\s*bạn|hello|hi)\b/i.test(trimmed)) {
-    return true;
-  }
-  return false;
+  if (PROPER_NOUN_PHRASE_REGEX.test(trimmed)) return true;
+  // Proactive default: any real conversational request (2+ words or >= 8 chars) gets web grounding
+  const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+  return wordCount >= 2 || trimmed.length >= 8;
 }
 
 const FOLLOWUP_GENERIC_ASCII_STRIP_REGEX =
@@ -584,13 +591,23 @@ export async function gatherLiveWebGrounding(
 
   if (tasks.length === 0) return null;
 
-  // Hard 3s overall budget so web grounding never causes noticeable chat delay
-  const settled = await Promise.race([
-    Promise.all(tasks),
-    new Promise<Array<{ source: string; text: string | null }>>((resolve) =>
-      setTimeout(() => resolve([]), 3000),
-    ),
+  // Incremental collector with a 3.5s soft budget: fast sources (Wikipedia, News, Weather, FX)
+  // are ALWAYS kept even if one slower source (e.g. DuckDuckGo) times out.
+  const collected: Array<{ source: string; text: string | null }> = [];
+  const wrappedTasks = tasks.map((task) =>
+    task
+      .then((item) => {
+        if (item) collected.push(item);
+      })
+      .catch(() => {
+        // ignore single source failure
+      }),
+  );
+  await Promise.race([
+    Promise.all(wrappedTasks),
+    new Promise<void>((resolve) => setTimeout(resolve, 3500)),
   ]);
+  const settled = collected;
   const sections: string[] = [];
   const sources: string[] = [];
 

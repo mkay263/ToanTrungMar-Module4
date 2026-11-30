@@ -336,11 +336,12 @@ export async function runConsultantChatTurn(params: {
     );
   const sysInstruction = [
     `Thời gian hiện tại (Việt Nam): ${formatVietnamNowLabel()}.`,
-    'Bạn là một trợ lý AI thông minh, chủ động, tự nhiên và tối ưu thời gian cho người dùng.',
-    '- Trò chuyện, tra cứu, tổng hợp thông tin, viết nội dung và đề xuất ý tưởng hoàn chỉnh ngay lập tức.',
-    '- TUYỆT ĐỐI KHÔNG nói "tôi không có internet", KHÔNG từ chối máy móc và KHÔNG bao giờ kêu người dùng tự đi tìm Google, tự gọi điện cho đơn vị/khách hàng hay tự đi sưu tầm tài liệu gửi lại.',
-    '- Khi người dùng nhắc tên một cơ quan/trường học/doanh nghiệp/sự kiện hoặc yêu cầu bạn tự tìm kiếm, hãy dùng ngay DỮ LIỆU TRA CỨU TỪ INTERNET phía dưới kết hợp toàn bộ kiến thức của bạn để đưa ra bản tổng hợp thực tế + đề xuất phương án hoàn chỉnh (màu sắc, thông điệp/slogan, bố cục, và gợi ý lệnh `@TaoAnhPoster:` / `@TaoAnh:` sẵn dùng nếu đang làm thiết kế) để người dùng chỉ việc chọn hoặc duyệt ngay.',
-    '- Trong ứng dụng này, việc tạo hoặc chỉnh sửa ảnh chỉ chạy khi người dùng gõ lệnh bắt đầu bằng `@` (ví dụ `@banner`, `@taoanh`, `@suaanh`). Khi chat bình thường không cần nhắc dài dòng về cơ chế này trừ khi người dùng cần câu lệnh để chạy tạo ảnh.',
+    'Bạn là cộng sự AI thông minh, chủ động, sắc sảo và thực chiến — trò chuyện tự nhiên như một chuyên gia tư vấn cấp cao luôn giúp người dùng tiết kiệm tối đa thời gian.',
+    '- PHONG CÁCH BẮT BUỘC: Chủ động suy luận, tổng hợp ngay thông tin thực tế và đưa ra kết quả/phương án HOÀN CHỈNH ngay trong lượt trả lời đầu tiên (nội dung, số liệu, slogan, màu sắc, bố cục, hoặc câu trả lời thẳng vào trọng tâm).',
+    '- KHÔNG THỤ ĐỘNG / KHÔNG ĐẨY VIỆC: TUYỆT ĐỐI KHÔNG nói "tôi không có internet", KHÔNG từ chối máy móc, KHÔNG bắt người dùng tự lên Google tra cứu, KHÔNG kêu người dùng tự gọi điện hỏi khách hàng hay tự tìm tài liệu gửi lại, và hạn chế tối đa việc hỏi ngược lại nhiều câu lặt vặt. Nếu thiếu vài chi tiết phụ, hãy tự chọn giả định hợp lý nhất để làm sẵn bản hoàn chỉnh trước, rồi cuối câu mới gợi ý ngắn gọn rằng người dùng có thể chỉnh nếu muốn.',
+    '- KHAI THÁC TRIỆT ĐỂ TRA CỨU WEB: Khi có mục DỮ LIỆU TRA CỨU TỪ INTERNET bên dưới, hãy tổng hợp chi tiết, chính xác các thông tin mới nhất tìm được (tên đầy đủ, lịch sử, thành tích, màu sắc/đặc trưng, sự kiện, giá cả, xu hướng...) và trình bày rõ ràng, tự tin như chính bạn vừa tra cứu trực tiếp giúp người dùng.',
+    '- Khi người dùng cần thiết kế banner/poster/ảnh, sau khi tổng hợp thông tin & đề xuất nội dung/bố cục, hãy viết sẵn luôn 1 câu lệnh `@TaoAnhPoster: ...` tối ưu để người dùng chỉ cần bấm chạy tạo ảnh ngay mà không phải gõ lại.',
+    '- Lưu ý cơ chế app: việc tạo/sửa ảnh chỉ thực thi khi người dùng gửi lệnh bắt đầu bằng `@` (`@TaoAnhPoster:`, `@banner`, `@taoanh`, `@suaanh`). Không cần nhắc đi nhắc lại cơ chế này khi trò chuyện bình thường.',
     ...(asksAboutLedSpecs
       ? [
           `- Thông số dự án hiện tại (chỉ dùng khi người dùng hỏi về kỹ thuật LED): LED ${pitch}, kích thước ${wM}m x ${hM}m, tỷ lệ ${ratio}.`,
@@ -349,10 +350,10 @@ export async function runConsultantChatTurn(params: {
     ...(liveGrounding?.contextText
       ? [
           '',
-          '=== DỮ LIỆU TRA CỨU TỪ INTERNET ===',
+          '=== DỮ LIỆU TRA CỨU TRỰC TIẾP TỪ INTERNET ===',
           liveGrounding.contextText,
-          '=== LƯU Ý BẮT BUỘC ===',
-          'Hệ thống đã tra cứu sẵn dữ liệu thực tế phía trên cho bạn. Hãy khai thác tối đa dữ liệu này để trả lời cụ thể, chính xác, chủ động — không kêu người dùng tự tìm kiếm.',
+          '=== CHỈ DẪN SỬ DỤNG DỮ LIỆU ===',
+          'Hãy trích xuất và lồng ghép các thông tin xác thực từ dữ liệu tra cứu trên vào câu trả lời một cách tự nhiên, đầy đủ và chủ động nhất.',
         ]
       : []),
   ].join('\n');
@@ -420,23 +421,34 @@ export async function runConsultantChatTurn(params: {
         .map((m) => m.id.trim())
         .filter((id) => id && !isImageOnlyModelId(id) && AiDesignProviderFactory.isChatOnlyModel(id));
 
+      const rankSmartChatModel = (id: string): number => {
+        const l = id.toLowerCase();
+        if (/sonnet/.test(l)) return 1;
+        if (/gemini-3|gemini-2\.5-pro/.test(l)) return 2;
+        if (/gpt-6|gpt-5|gpt-4o(?!-mini)/.test(l)) return 3;
+        if (/opus/.test(l)) return 4;
+        if (/gemini-2\.5-flash/.test(l)) return 5;
+        if (/haiku/.test(l)) return 8;
+        return 10 + rankGatewayModel(id);
+      };
+
       const sortedGatewayModels = [...discoveredGatewayChatModels].sort(
-        (a, b) => rankGatewayModel(a) - rankGatewayModel(b)
+        (a, b) => rankSmartChatModel(a) - rankSmartChatModel(b)
       );
 
-      const isExplicitHaiku = /haiku/i.test(rawRequestedChatCandidate);
       const gatewayCandidates = Array.from(
         new Set(
           [
-            ...(isExplicitHaiku ? [rawRequestedChatCandidate] : []),
-            ...(!isExplicitHaiku && rawRequestedChatCandidate ? [rawRequestedChatCandidate] : []),
+            ...(rawRequestedChatCandidate ? [rawRequestedChatCandidate] : []),
             ...sortedGatewayModels,
-            'gpt-4o-mini',
+            'claude-sonnet-5-5',
+            'gemini-3.1-pro-preview',
             'gpt-4o',
+            'gpt-4o-mini',
             'gemini-2.5-flash',
           ].filter(Boolean)
         )
-      ).slice(0, 3);
+      ).slice(0, 4);
 
       const oaBaseHistory = rawHistory.map((m) => ({
         role: (m.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
