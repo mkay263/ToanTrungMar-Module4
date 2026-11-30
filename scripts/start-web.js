@@ -10,7 +10,9 @@ const preloadScript = path.join(repoRoot, 'scripts', 'fix-windows-mkdir.js');
 
 const rawPort = (process.env.PORT || '3000').trim();
 const port = /^\d+$/.test(rawPort) ? rawPort : '3000';
-const host = (process.env.HOST || process.env.HOSTNAME || '0.0.0.0').trim() || '0.0.0.0';
+// Never read process.env.HOSTNAME here: Linux/Docker/Render sets HOSTNAME to the container pod name,
+// which causes Next.js to bind off 0.0.0.0 and triggers 502 Bad Gateway behind Render's proxy.
+const host = (process.env.HOST || '0.0.0.0').trim() || '0.0.0.0';
 
 const child = spawn(
   process.execPath,
