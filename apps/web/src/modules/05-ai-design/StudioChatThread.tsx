@@ -250,13 +250,18 @@ export const StudioChatThread = React.memo(function StudioChatThread({
       {isEmptyThread && (
         <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-2xs">
           <div className="text-[13px] font-extrabold text-slate-900">
-            Bắt đầu nhanh · Chuẩn hóa Prompt ($0) trước khi xuất ảnh
+            Trợ lý AI chủ động · Tự tra cứu Internet &amp; lên ý tưởng trọn gói
           </div>
           <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-            Chọn nhanh mẫu theo Playbook Toàn Trung (tối ưu chất lượng ảnh &amp; tiết kiệm token tối đa):
+            Bạn không cần biết câu lệnh AI — cứ trò chuyện tự nhiên, hỏi bất kỳ đơn vị/sự kiện nào hoặc chọn nhanh bên dưới:
           </p>
           <div className="mt-3 grid grid-cols-1 gap-2">
             {[
+              {
+                title: '🔎 Nhờ AI tự tìm thông tin đơn vị/khách hàng & đề xuất thiết kế',
+                desc: 'AI tự tra cứu Internet (lịch sử, khẩu hiệu, màu sắc) và chuẩn bị sẵn nút tạo ảnh 1 chạm',
+                prompt: 'Tìm hiểu thông tin thực tế trên mạng và lên phương án banner hoàn chỉnh cho: ',
+              },
               {
                 title: '🎨 Tạo Banner quảng cáo LED chuẩn thương hiệu',
                 desc: `Bố cục 3 vùng thoáng · Chữ Việt sắc nét · ${aspectRatio} (${bannerWidthPx}×${bannerHeightPx}px)`,
@@ -267,12 +272,6 @@ export const StudioChatThread = React.memo(function StudioChatThread({
                 desc: 'Giữ nguyên 100% kiến trúc hiện trường + đường gióng & thẻ số liệu (m × m, m², P2.5)',
                 prompt:
                   '@taoanh: Ghép màn hình LED Toàn Trung vào đúng vị trí trên ảnh hiện trường, giữ nguyên 100% kiến trúc & ánh sáng phòng, chèn đường gióng kích thước và thẻ số liệu kỹ thuật nhỏ gọn ở góc',
-              },
-              {
-                title: '💬 Phân tích ảnh & Tư vấn cấu hình LED ($0)',
-                desc: 'Gợi ý bước điểm ảnh (P), độ sáng nits & bố cục trước khi tốn phí tạo ảnh',
-                prompt:
-                  'Phân tích ảnh hiện trường hiện tại và gợi ý phương án lắp đặt màn hình LED tối ưu nhất giúp mình',
               },
             ].map((card) => (
               <button
@@ -460,20 +459,30 @@ export const StudioChatThread = React.memo(function StudioChatThread({
               <div className="space-y-2 whitespace-pre-line break-words">{msg.text}</div>
 
               {suggestedCmd && (
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-2.5 space-y-2">
-                  <div className="text-[11px] font-bold text-indigo-900">
-                    Gợi ý Prompt {suggestedTag === 'banner' ? 'Banner' : 'Phối cảnh'}:
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 space-y-2">
+                  <div className="text-[11px] font-extrabold text-indigo-900">
+                    ✨ Phương án {suggestedTag === 'banner' ? 'Banner / Poster' : 'Phối cảnh LED'} đã sẵn sàng:
                   </div>
-                  <div className="text-xs text-slate-800">{cleanSuggested}</div>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => onExecuteChatSubmit(suggestedCmd, true)}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#6D28D9] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#5B21B6] disabled:opacity-50"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Đưa vào Bước 2 Duyệt Prompt ($0)</span>
-                  </button>
+                  <div className="text-xs leading-relaxed text-slate-800">{cleanSuggested}</div>
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => onExecuteChatSubmit(suggestedCmd, true)}
+                      className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#6D28D9] px-3 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#5B21B6] disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      <span>Tạo ảnh ngay theo phương án này</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => onPromptChange(suggestedCmd)}
+                      className="rounded-lg border border-indigo-200 bg-white px-2.5 py-2 text-[11px] font-bold text-indigo-800 hover:bg-indigo-50 disabled:opacity-50 transition"
+                    >
+                      Chỉnh sửa thêm
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

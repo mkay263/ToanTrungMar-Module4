@@ -277,8 +277,8 @@ export const StudioPromptComposer = React.memo(function StudioPromptComposer({
           }}
           placeholder={
             hasPendingPreview
-              ? 'Gõ thêm yêu cầu để chỉnh Prompt phía trên ($0), hoặc bấm Duyệt & Gọi API tạo ảnh...'
-              : 'Nhập yêu cầu tự nhiên ($0)... Hoặc gõ @banner / @taoanh kèm ý tưởng để tạo ảnh chuẩn Toàn Trung'
+              ? 'Gõ thêm yêu cầu để chỉnh phương án phía trên, hoặc bấm nút Duyệt & Tạo ảnh...'
+              : 'Trò chuyện tự nhiên: hỏi bất kỳ thông tin gì, nhờ tra cứu đơn vị/sự kiện, hoặc mô tả ảnh bạn muốn làm...'
           }
           className="w-full min-h-[78px] resize-none bg-transparent px-3.5 pt-3 pb-1.5 text-[13.5px] leading-relaxed text-slate-900 placeholder-slate-500 focus:outline-none"
         />

@@ -130,11 +130,56 @@ function encryptStoredProviders(
   return out;
 }
 
+function resolveEnvDefaultMultiAiConfig(): StoredMultiAiConfig {
+  if (process.env.IMAGEN_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_CLOUD_PROJECT) {
+    return { ...DEFAULT_MULTI_AI_CONFIG, providers: {} };
+  }
+  if (process.env.CUSTOM_AI_API_KEY) {
+    const defaultImgModel = (process.env.CUSTOM_AI_IMAGE_MODEL || 'gpt-image-2.5').trim();
+    return {
+      ...DEFAULT_MULTI_AI_CONFIG,
+      defaultProviderId: 'custom_endpoint',
+      defaultModelId: defaultImgModel,
+      providers: {
+        custom_endpoint: {
+          apiEndpoint: (process.env.CUSTOM_AI_ENDPOINT || '').trim() || undefined,
+          activeModel: defaultImgModel,
+        },
+      },
+    };
+  }
+  if (process.env.OPENAI_API_KEY) {
+    return {
+      ...DEFAULT_MULTI_AI_CONFIG,
+      defaultProviderId: 'openai_dalle',
+      defaultModelId: 'gpt-image-1',
+      providers: {},
+    };
+  }
+  if (process.env.FLUX_API_KEY || process.env.BFL_API_KEY) {
+    return {
+      ...DEFAULT_MULTI_AI_CONFIG,
+      defaultProviderId: 'flux_bfl',
+      defaultModelId: 'flux-pro-1.1',
+      providers: {},
+    };
+  }
+  if (process.env.STABILITY_API_KEY) {
+    return {
+      ...DEFAULT_MULTI_AI_CONFIG,
+      defaultProviderId: 'stability_ai',
+      defaultModelId: 'sd3.5-large',
+      providers: {},
+    };
+  }
+  return { ...DEFAULT_MULTI_AI_CONFIG, providers: {} };
+}
+
 function readStoredConfig(): StoredMultiAiConfig {
   try {
     const file = getConfigFilePath();
     if (!fs.existsSync(file)) {
-      return { ...DEFAULT_MULTI_AI_CONFIG, providers: {} };
+      return resolveEnvDefaultMultiAiConfig();
     }
     const stat = fs.statSync(file);
     const cached = globalForMultiAiConfig.__toantrungMultiAiConfigCache;
@@ -411,12 +456,19 @@ export class AiDesignProviderFactory {
         providerId: 'custom_endpoint',
         providerName: 'Custom AI Gateway / OpenRouter / ComfyUI',
         shortName: 'Custom AI API',
-        isConfigured: Boolean(customKey || config.providers.custom_endpoint?.apiEndpoint),
+        isConfigured: Boolean(
+          customKey ||
+            config.providers.custom_endpoint?.apiEndpoint ||
+            process.env.CUSTOM_AI_ENDPOINT
+        ),
         isDefault: config.defaultProviderId === 'custom_endpoint',
         activeModel:
-          config.providers.custom_endpoint?.activeModel || 'custom-led-diffusion-v1',
+          config.providers.custom_endpoint?.activeModel ||
+          process.env.CUSTOM_AI_IMAGE_MODEL ||
+          'gpt-image-2.5',
         apiEndpoint:
           config.providers.custom_endpoint?.apiEndpoint ||
+          process.env.CUSTOM_AI_ENDPOINT ||
           'https://openrouter.ai/api/v1/images/generations',
         hasApiKey: Boolean(customKey),
         maskedApiKey: maskKey(customKey),
@@ -427,12 +479,23 @@ export class AiDesignProviderFactory {
           'Cho phép đấu nối bất kỳ con AI mới nào trong tương lai (OpenRouter, Replicate, fal.ai, máy chủ GPU nội bộ ComfyUI) chỉ bằng URL & Key.',
         models: mergeProviderModels(config.providers.custom_endpoint?.discoveredModels, [
           {
-            id: config.providers.custom_endpoint?.activeModel || 'custom-led-diffusion-v1',
-            name: `Model tùy chỉnh (${config.providers.custom_endpoint?.activeModel || 'custom-led-diffusion-v1'})`,
-            badge: 'Tùy biến 100%',
+            id:
+              config.providers.custom_endpoint?.activeModel ||
+              process.env.CUSTOM_AI_IMAGE_MODEL ||
+              'gpt-image-2.5',
+            name: 'GPT Image 2.5 (Tự động định tuyến vẽ ảnh)',
+            badge: 'Tối ưu chất lượng',
             costPerImageUsd: 0.02,
             supportsInpainting: true,
-            description: 'Gọi trực tiếp tới Endpoint tùy chỉnh do doanh nghiệp cấu hình.',
+            description: 'Model vẽ ảnh AI tự động cho Custom AI Gateway.',
+          },
+          {
+            id: 'gpt-image-1',
+            name: 'GPT Image 1 (Tương thích OpenAI)',
+            badge: 'Chuẩn OpenAI',
+            costPerImageUsd: 0.02,
+            supportsInpainting: true,
+            description: 'Model sinh ảnh chuẩn OpenAI v1/images/generations.',
           },
         ]),
       },
@@ -561,6 +624,60 @@ export class AiDesignProviderFactory {
     return false;
   }
 
+  /**
+   * Seamless Dual-Model Routing for non-technical users:
+   * If the user leaves a Chat/Text model selected (e.g. claude-sonnet-5-5 / claude-haiku-4-5 / gpt-4o)
+   * and triggers image generation, automatically pick the best Image Model from the same provider
+   * instead of failing with CHAT_MODEL_NO_IMAGE_OUTPUT.
+   */
+  static resolveAutoImageModel(
+    targetProviderId: AiProviderId,
+    requestedModelId?: string | null
+  ): string | undefined {
+    const { config, catalog } = this.getCatalog();
+    const catEntry = catalog.find((c) => c.providerId === targetProviderId);
+    const candidate = (
+      requestedModelId ||
+      catEntry?.activeModel ||
+      config.defaultModelId ||
+      ''
+    ).trim();
+
+    if (candidate && !this.isChatOnlyModel(candidate)) {
+      return candidate;
+    }
+
+    const imageModels = (catEntry?.models || [])
+      .map((m) => m.id.trim())
+      .filter((id) => id && !this.isChatOnlyModel(id));
+
+    const rankImg = (id: string): number => {
+      const l = id.toLowerCase();
+      if (l === 'gpt-image-2.5') return 1;
+      if (l === 'gpt-image-2') return 2;
+      if (l === 'gpt-image-1') return 3;
+      if (l.includes('imagen-3')) return 4;
+      if (l.includes('gemini') && l.includes('image')) return 5;
+      if (l.includes('flux')) return 6;
+      if (l.includes('dall-e-3')) return 7;
+      if (l.includes('sd3') || l.includes('diffusion')) return 8;
+      return 20;
+    };
+
+    if (imageModels.length > 0) {
+      return [...imageModels].sort((a, b) => rankImg(a) - rankImg(b))[0];
+    }
+
+    if (targetProviderId === 'custom_endpoint') {
+      return (process.env.CUSTOM_AI_IMAGE_MODEL || 'gpt-image-2.5').trim();
+    }
+    if (targetProviderId === 'openai_dalle') return 'gpt-image-1';
+    if (targetProviderId === 'flux_bfl') return 'flux-pro-1.1';
+    if (targetProviderId === 'stability_ai') return 'sd3.5-large';
+    if (targetProviderId === 'local_sandbox') return 'toantrung-studio-v3';
+    return 'imagen-3.0-generate-002';
+  }
+
   static async executePerspectiveWithFallback(
     input: PerspectiveGenerationInput,
     requestedProviderId?: AiProviderId
@@ -569,35 +686,20 @@ export class AiDesignProviderFactory {
     const targetProviderId = requestedProviderId || config.defaultProviderId || 'google_imagen';
     const allowFallback = !input.disableLocalFallback && config.autoFallbackToLocal;
 
-    if (this.isChatOnlyModel(input.modelId)) {
-      return {
-        imageBuffer: Buffer.alloc(0),
-        mimeType: 'image/png',
-        durationMs: 0,
-        modelUsed: input.modelId || 'chat-model',
-        requestedModel: input.modelId || 'chat-model',
-        provider: targetProviderId,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        tokensActual: false,
-        costState: 'unknown',
-        costMicros: 0n,
-        costCurrency: 'USD',
-        status: 'failed',
-        errorCode: 'CHAT_MODEL_NO_IMAGE_OUTPUT',
-        errorMessage: `Model "${input.modelId}" thuộc nhóm CHAT/VISION (chỉ phân tích văn bản/ảnh, không xuất file ảnh). Vui lòng chọn IMAGE MODEL cho tác vụ Dựng phối cảnh.`,
-      };
+    const resolvedModelId = this.resolveAutoImageModel(targetProviderId, input.modelId);
+    const effectiveInput: PerspectiveGenerationInput = {
+      ...input,
+      modelId: resolvedModelId,
+    };
+
+    const provider = this.getProvider(targetProviderId, resolvedModelId);
+    const activeModelUsed = resolvedModelId || provider.getStatusInfo().activeModel;
+
+    if (effectiveInput.simulateTimeout) {
+      return provider.generatePerspectiveDraft(effectiveInput);
     }
 
-    const provider = this.getProvider(targetProviderId, input.modelId);
-    const activeModelUsed = input.modelId || provider.getStatusInfo().activeModel;
-
-    if (input.simulateTimeout) {
-      return provider.generatePerspectiveDraft(input);
-    }
-
-    const res = await provider.generatePerspectiveDraft(input);
+    const res = await provider.generatePerspectiveDraft(effectiveInput);
     if (res.status === 'success') {
       const check = validateGeneratedImageBuffer(res.imageBuffer);
       if (check.isValid) {
@@ -632,11 +734,11 @@ export class AiDesignProviderFactory {
       });
     }
 
-    if (allowFallback && targetProviderId !== 'local_sandbox' && !input.requireReferenceEdit) {
+    if (allowFallback && targetProviderId !== 'local_sandbox' && !effectiveInput.requireReferenceEdit) {
       const failedCloudAttempts: NonNullable<ProviderGenerationResult['failedCloudAttempts']> = [
         {
           provider: targetProviderId,
-          modelUsed: res.modelUsed || input.modelId || provider.getStatusInfo().activeModel,
+          modelUsed: res.modelUsed || resolvedModelId || provider.getStatusInfo().activeModel,
           errorCode: res.errorCode,
           errorMessage: res.errorMessage,
           durationMs: res.durationMs,
@@ -645,13 +747,13 @@ export class AiDesignProviderFactory {
 
       // Step 1: If caller allowed fallback & primary cloud failed, do NOT guess arbitrary unconfigured custom gateway; drop cleanly to transparent Local Studio Engine
       const fallback = new LocalSandboxAiProvider('toantrung-studio-v3');
-      const fallbackRes = await fallback.generatePerspectiveDraft(input);
+      const fallbackRes = await fallback.generatePerspectiveDraft(effectiveInput);
       const reasonBrief = res.errorCode || res.errorMessage || 'Cloud AI tạm thời không phản hồi';
       return {
         ...fallbackRes,
         provider: 'local_sandbox',
         modelUsed: 'toantrung-studio-v3',
-        requestedModel: input.modelId || activeModelUsed,
+        requestedModel: resolvedModelId || activeModelUsed,
         reportedModel: 'toantrung-studio-v3',
         costState: 'actual',
         isLocalFallback: true,
@@ -674,35 +776,20 @@ export class AiDesignProviderFactory {
     const allowFallback = false;
     const taskCode: DesignTaskCode = input.requireReferenceEdit ? 'design_edit' : 'banner_generate';
 
-    if (this.isChatOnlyModel(input.modelId)) {
-      return {
-        imageBuffer: Buffer.alloc(0),
-        mimeType: 'image/png',
-        durationMs: 0,
-        modelUsed: input.modelId || 'chat-model',
-        requestedModel: input.modelId || 'chat-model',
-        provider: targetProviderId,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        tokensActual: false,
-        costState: 'unknown',
-        costMicros: 0n,
-        costCurrency: 'USD',
-        status: 'failed',
-        errorCode: 'CHAT_MODEL_NO_IMAGE_OUTPUT',
-        errorMessage: `Model "${input.modelId}" thuộc nhóm CHAT/VISION (chỉ tư vấn văn bản/phân tích ảnh, không hỗ trợ xuất file ảnh). Vui lòng chọn IMAGE MODEL cho tác vụ "${taskCode}".`,
-      };
+    const resolvedModelId = this.resolveAutoImageModel(targetProviderId, input.modelId);
+    const effectiveInput: BannerGenerationInput = {
+      ...input,
+      modelId: resolvedModelId,
+    };
+
+    const provider = this.getProvider(targetProviderId, resolvedModelId);
+    const activeModelUsed = resolvedModelId || provider.getStatusInfo().activeModel;
+
+    if (effectiveInput.simulateTimeout) {
+      return provider.generateBannerDraft(effectiveInput);
     }
 
-    const provider = this.getProvider(targetProviderId, input.modelId);
-    const activeModelUsed = input.modelId || provider.getStatusInfo().activeModel;
-
-    if (input.simulateTimeout) {
-      return provider.generateBannerDraft(input);
-    }
-
-    const res = await provider.generateBannerDraft(input);
+    const res = await provider.generateBannerDraft(effectiveInput);
     if (res.status === 'success') {
       const check = validateGeneratedImageBuffer(res.imageBuffer);
       if (check.isValid) {

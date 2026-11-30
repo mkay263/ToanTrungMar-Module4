@@ -994,3 +994,29 @@ test('M05-27: Follow-up research prompts recover entity from chat history and ex
     `Expected acronym SQLQ1 to expand, got "${q2}"`,
   );
 });
+
+test('M05-28: Seamless dual-model routing auto-switches chat-only models to real image models', () => {
+  const {
+    AiDesignProviderFactory,
+  } = require(path.join(V2_ROOT, 'apps/api/src/modules/05-ai-design/providers/index.ts'));
+
+  const resolvedCustom = AiDesignProviderFactory.resolveAutoImageModel(
+    'custom_endpoint',
+    'claude-sonnet-5-5',
+  );
+  assert.equal(
+    AiDesignProviderFactory.isChatOnlyModel(resolvedCustom),
+    false,
+    `Expected chat model claude-sonnet-5-5 to auto-resolve to an image model, got "${resolvedCustom}"`,
+  );
+
+  const resolvedGoogle = AiDesignProviderFactory.resolveAutoImageModel(
+    'google_imagen',
+    'gemini-2.5-flash',
+  );
+  assert.equal(
+    AiDesignProviderFactory.isChatOnlyModel(resolvedGoogle),
+    false,
+    `Expected gemini-2.5-flash to auto-resolve to an Imagen/image model, got "${resolvedGoogle}"`,
+  );
+});

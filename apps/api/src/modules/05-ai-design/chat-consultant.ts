@@ -23,6 +23,48 @@ import {
   resolveEffectiveProviderCredential,
 } from './providers';
 
+function extractActionableImageCommand(rawAiText: string): {
+  cleanReply: string;
+  suggestedCommand?: string;
+} {
+  // Match fenced code blocks or single lines containing @TaoAnhPoster / @banner / @taobanner / @TaoAnh / @taoanh / @suaanh
+  const fenceRegex =
+    /```[a-z]*\s*\n?\s*(@(?:TaoAnhPoster|taobanner|banner|TaoAnh|taoanh|suaanh)\s*:?[\s\S]*?)\s*```/i;
+  const fenceMatch = rawAiText.match(fenceRegex);
+  if (fenceMatch && fenceMatch[1]) {
+    const cmd = fenceMatch[1]
+      .replace(/^[`*\s]+|[`*\s]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const cleaned = rawAiText
+      .replace(fenceMatch[0], '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (cmd.length > 12) {
+      return { cleanReply: cleaned || rawAiText, suggestedCommand: cmd };
+    }
+  }
+
+  const lineRegex =
+    /(?:^|\n)\s*(?:[-•*>]\s*)?[`*]*(@(?:TaoAnhPoster|taobanner|banner|TaoAnh|taoanh|suaanh)\s*:?[^\n`]+)[`*]*/i;
+  const lineMatch = rawAiText.match(lineRegex);
+  if (lineMatch && lineMatch[1]) {
+    const cmd = lineMatch[1]
+      .replace(/\*\*/g, '')
+      .replace(/`/g, '')
+      .trim();
+    const cleaned = rawAiText
+      .replace(lineMatch[0], '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    if (cmd.length > 12) {
+      return { cleanReply: cleaned || rawAiText, suggestedCommand: cmd };
+    }
+  }
+
+  return { cleanReply: rawAiText };
+}
+
 export function buildConsultantReplyAndSuggestedPrompt(params: {
   userText: string;
   designType: 'banner' | '3d_perspective';
@@ -336,15 +378,14 @@ export async function runConsultantChatTurn(params: {
     );
   const sysInstruction = [
     `Thời gian hiện tại (Việt Nam): ${formatVietnamNowLabel()}.`,
-    'Bạn là cộng sự AI thông minh, chủ động, sắc sảo và thực chiến — trò chuyện tự nhiên như một chuyên gia tư vấn cấp cao luôn giúp người dùng tiết kiệm tối đa thời gian.',
-    '- PHONG CÁCH BẮT BUỘC: Chủ động suy luận, tổng hợp ngay thông tin thực tế và đưa ra kết quả/phương án HOÀN CHỈNH ngay trong lượt trả lời đầu tiên (nội dung, số liệu, slogan, màu sắc, bố cục, hoặc câu trả lời thẳng vào trọng tâm).',
-    '- KHÔNG THỤ ĐỘNG / KHÔNG ĐẨY VIỆC: TUYỆT ĐỐI KHÔNG nói "tôi không có internet", KHÔNG từ chối máy móc, KHÔNG bắt người dùng tự lên Google tra cứu, KHÔNG kêu người dùng tự gọi điện hỏi khách hàng hay tự tìm tài liệu gửi lại, và hạn chế tối đa việc hỏi ngược lại nhiều câu lặt vặt. Nếu thiếu vài chi tiết phụ, hãy tự chọn giả định hợp lý nhất để làm sẵn bản hoàn chỉnh trước, rồi cuối câu mới gợi ý ngắn gọn rằng người dùng có thể chỉnh nếu muốn.',
-    '- KHAI THÁC TRIỆT ĐỂ TRA CỨU WEB: Khi có mục DỮ LIỆU TRA CỨU TỪ INTERNET bên dưới, hãy tổng hợp chi tiết, chính xác các thông tin mới nhất tìm được (tên đầy đủ, lịch sử, thành tích, màu sắc/đặc trưng, sự kiện, giá cả, xu hướng...) và trình bày rõ ràng, tự tin như chính bạn vừa tra cứu trực tiếp giúp người dùng.',
-    '- Khi người dùng cần thiết kế banner/poster/ảnh, sau khi tổng hợp thông tin & đề xuất nội dung/bố cục, hãy viết sẵn luôn 1 câu lệnh `@TaoAnhPoster: ...` tối ưu để người dùng chỉ cần bấm chạy tạo ảnh ngay mà không phải gõ lại.',
-    '- Lưu ý cơ chế app: việc tạo/sửa ảnh chỉ thực thi khi người dùng gửi lệnh bắt đầu bằng `@` (`@TaoAnhPoster:`, `@banner`, `@taoanh`, `@suaanh`). Không cần nhắc đi nhắc lại cơ chế này khi trò chuyện bình thường.',
+    'Bạn là cộng sự AI đa năng, thông minh, ấm áp và cực kỳ chủ động — trò chuyện tự nhiên, dễ hiểu với cả những người hoàn toàn không rành công nghệ hay AI.',
+    '- GIAO TIẾP KHÔNG RÀO CẢN: Dùng tiếng Việt đời thường, rõ ràng, súc tích. KHÔNG dùng thuật ngữ kỹ thuật AI khó hiểu ("prompt", "token", "training data", "model"), KHÔNG giảng giải cách gõ cú pháp lệnh `@` cho người dùng.',
+    '- CHỦ ĐỘNG TỐI ĐA & TIẾT KIỆM THỜI GIAN: Hỏi gì đáp thẳng trọng tâm đó; nhờ tìm hiểu đơn vị/trường học/công ty/thương hiệu/sự kiện/giá cả/xu hướng nào là tự khai thác dữ liệu tra cứu bên dưới kết hợp kiến thức sâu rộng để tổng hợp đầy đủ, chính xác ngay lập tức. TUYỆT ĐỐI KHÔNG nói "tôi không có internet", KHÔNG bắt người dùng tự lên Google tìm kiếm hay tự gọi điện hỏi thông tin.',
+    '- TỰ ĐƯA RA PHƯƠNG ÁN HOÀN CHỈNH: Không hỏi vặn vẹo lặt vặt làm mất thời gian. Nếu người dùng nói ngắn gọn (ví dụ "làm cho tôi banner khai trương...", "thiết kế cho trường X..."), hãy tự chọn giả định thẩm mỹ tốt nhất, đề xuất luôn Tiêu đề chính (ngắn gọn, chuẩn dấu), Slogan/điểm nhấn, Tông màu chủ đạo và Bố cục.',
+    '- NÚT BẤM TẠO ẢNH TỰ ĐỘNG CHO NGƯỜI MỚI: Bất cứ khi nào câu chuyện liên quan đến ý tưởng thiết kế/tạo ảnh/banner/poster/phối cảnh (kể cả khi người dùng chỉ nói tự nhiên mà không gõ `@`), ở dòng cuối cùng của câu trả lời hãy xuất đúng 1 dòng lệnh bắt đầu bằng `@TaoAnhPoster: <mô tả chi tiết bức ảnh banner cần vẽ>` (hoặc `@TaoAnh: <mô tả phối cảnh lắp màn hình LED>` nếu đang ghép ảnh công trình). Hệ thống giao diện sẽ tự động biến dòng đó thành một nút bấm "Tạo ảnh ngay" đẹp mắt để người dùng chỉ cần bấm 1 chạm là ra ảnh!',
     ...(asksAboutLedSpecs
       ? [
-          `- Thông số dự án hiện tại (chỉ dùng khi người dùng hỏi về kỹ thuật LED): LED ${pitch}, kích thước ${wM}m x ${hM}m, tỷ lệ ${ratio}.`,
+          `- Thông số dự án hiện tại (chỉ nhắc khi người dùng hỏi về kỹ thuật LED): LED ${pitch}, kích thước ${wM}m x ${hM}m, tỷ lệ ${ratio}.`,
         ]
       : []),
     ...(liveGrounding?.contextText
@@ -353,7 +394,7 @@ export async function runConsultantChatTurn(params: {
           '=== DỮ LIỆU TRA CỨU TRỰC TIẾP TỪ INTERNET ===',
           liveGrounding.contextText,
           '=== CHỈ DẪN SỬ DỤNG DỮ LIỆU ===',
-          'Hãy trích xuất và lồng ghép các thông tin xác thực từ dữ liệu tra cứu trên vào câu trả lời một cách tự nhiên, đầy đủ và chủ động nhất.',
+          'Hãy lồng ghép mượt mà các dữ liệu thực tế vừa tra cứu được ở trên vào câu trả lời như chính bạn vừa tìm giúp người dùng.',
         ]
       : []),
   ].join('\n');
@@ -549,14 +590,9 @@ export async function runConsultantChatTurn(params: {
             };
             const extracted = gwJson.choices?.[0]?.message?.content?.trim();
             if (extracted) {
-              const cmdMatch = extracted.match(/(@(?:TaoAnhPoster|TaoAnh|taobanner|taoanh)\s*:?[^\n]+)/i);
-              if (cmdMatch) {
-                suggestedTaoAnhPrompt = cmdMatch[1].trim();
-                replyText = extracted.replace(cmdMatch[0], '').trim() || extracted;
-              } else {
-                suggestedTaoAnhPrompt = undefined;
-                replyText = extracted;
-              }
+              const parsedReply = extractActionableImageCommand(extracted);
+              suggestedTaoAnhPrompt = parsedReply.suggestedCommand;
+              replyText = parsedReply.cleanReply;
               consultModelUsed = gwJson.model || gwModel || 'ToanTrung AI';
               liveChatSucceeded = true;
               break;
@@ -751,14 +787,9 @@ export async function runConsultantChatTurn(params: {
       }
 
       if (rawAiText) {
-        const cmdMatch = rawAiText.match(/(@(?:TaoAnhPoster|TaoAnh|taobanner|taoanh)\s*:?[^\n]+)/i);
-        if (cmdMatch) {
-          suggestedTaoAnhPrompt = cmdMatch[1].trim();
-          replyText = rawAiText.replace(cmdMatch[0], '').trim() || rawAiText;
-        } else {
-          suggestedTaoAnhPrompt = undefined;
-          replyText = rawAiText;
-        }
+        const parsedReply = extractActionableImageCommand(rawAiText);
+        suggestedTaoAnhPrompt = parsedReply.suggestedCommand;
+        replyText = parsedReply.cleanReply;
         consultModelUsed = usedModelName;
         liveChatSucceeded = true;
       } else if (lastGeminiErr) {
