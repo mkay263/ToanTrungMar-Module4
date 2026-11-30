@@ -126,9 +126,19 @@ const COMMON_VN_ACRONYMS: Array<[RegExp, string]> = [
   [/\bsqlq\s*2\b/gi, 'Trường Sĩ quan Lục quân 2'],
   [/\bhvktqs\b/gi, 'Học viện Kỹ thuật Quân sự'],
   [/\bhvqy\b/gi, 'Học viện Quân y'],
+  [/\bhvhq\b/gi, 'Học viện Hải quân'],
+  [/\bhvpkkq\b/gi, 'Học viện Phòng không - Không quân'],
   [/\bđhbkhn\b|\bdhbkhn\b/gi, 'Đại học Bách khoa Hà Nội'],
   [/\bđhqghn\b|\bdhqghn\b/gi, 'Đại học Quốc gia Hà Nội'],
   [/\bđhqgtphcm\b|\bdhqghcm\b/gi, 'Đại học Quốc gia Thành phố Hồ Chí Minh'],
+  [/\bubnd\b/gi, 'Ủy ban nhân dân'],
+  [/\bbvđk\b|\bbvdk\b/gi, 'Bệnh viện Đa khoa'],
+  [/\bthpt\b/gi, 'Trường Trung học phổ thông'],
+  [/\bthcs\b/gi, 'Trường Trung học cơ sở'],
+  [/\bkcn\b/gi, 'Khu công nghiệp'],
+  [/\btttm\b/gi, 'Trung tâm thương mại'],
+  [/\bqđnd\b|\bqdnd\b/gi, 'Quân đội nhân dân Việt Nam'],
+  [/\bcand\b/gi, 'Công an nhân dân Việt Nam'],
 ];
 
 function expandKnownAcronyms(text: string): string {
@@ -485,6 +495,81 @@ async function fetchWikipediaViSnippets(query: string): Promise<string[]> {
   }
 }
 
+async function fetchWikipediaEnSnippets(query: string): Promise<string[]> {
+  try {
+    const url = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&srlimit=2`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'ToanTrung-AI/1.0' },
+      signal: AbortSignal.timeout(1900),
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      query?: { search?: Array<{ title?: string; snippet?: string }> };
+    };
+    const items = json.query?.search || [];
+    if (items.length === 0) return [];
+    const topTitle = (items[0]?.title || '').trim();
+    const out: string[] = [];
+    if (topTitle) {
+      try {
+        const sumRes = await fetch(
+          `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(topTitle.replace(/\s+/g, '_'))}`,
+          { headers: { 'User-Agent': 'ToanTrung-AI/1.0' }, signal: AbortSignal.timeout(1600) },
+        );
+        if (sumRes.ok) {
+          const sumJson = (await sumRes.json()) as { title?: string; extract?: string };
+          if (sumJson.extract && sumJson.extract.trim().length > 20) {
+            out.push(`${sumJson.title || topTitle}: ${sumJson.extract.trim().slice(0, 900)}`);
+          }
+        }
+      } catch {
+        // fallback below
+      }
+    }
+    if (out.length === 0) {
+      for (const item of items) {
+        const t = (item.title || '').trim();
+        const s = decodeHtmlEntities(item.snippet || '');
+        if (t && s) out.push(`${t}: ${s}`);
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchBingWebRss(query: string): Promise<string[]> {
+  try {
+    const url = `https://www.bing.com/search?format=rss&setlang=vi&cc=VN&q=${encodeURIComponent(query)}`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept-Language': 'vi-VN,vi;q=0.9,en;q=0.8',
+      },
+      signal: AbortSignal.timeout(2300),
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const items: string[] = [];
+    const itemRegex = /<item>([\s\S]*?)<\/item>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = itemRegex.exec(xml)) !== null && items.length < 6) {
+      const block = m[1];
+      const titleMatch = block.match(/<title>([\s\S]*?)<\/title>/i);
+      const descMatch = block.match(/<description>([\s\S]*?)<\/description>/i);
+      const title = titleMatch ? decodeHtmlEntities(titleMatch[1].replace(/^<!\[CDATA\[|\]\]>$/g, '')) : '';
+      const desc = descMatch ? decodeHtmlEntities(descMatch[1].replace(/^<!\[CDATA\[|\]\]>$/g, '')) : '';
+      if (title && desc) {
+        items.push(`${title} — ${desc.slice(0, 280)}`);
+      }
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
 async function fetchGoogleNewsRss(query: string): Promise<string[]> {
   try {
     const url = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=vi&gl=VN&ceid=VN:vi`;
@@ -571,20 +656,41 @@ export async function gatherLiveWebGrounding(
         source: 'Wikipedia VI',
         text:
           wikiList.length > 0
-            ? `📚 Thông tin tham khảo Wikipedia (từ khóa: "${searchQuery}"):\n${wikiList.map((s) => `- ${s}`).join('\n')}`
+            ? `📚 Thông tin bách khoa Wikipedia VI (từ khóa: "${searchQuery}"):\n${wikiList.map((s) => `- ${s}`).join('\n')}`
+            : null,
+      }))
+    );
+    tasks.push(
+      fetchWikipediaEnSnippets(searchQuery).then((wikiEnList) => ({
+        source: 'Wikipedia EN',
+        text:
+          wikiEnList.length > 0
+            ? `🌐 Thông tin bách khoa quốc tế Wikipedia EN:\n${wikiEnList.map((s) => `- ${s}`).join('\n')}`
+            : null,
+      }))
+    );
+    tasks.push(
+      fetchBingWebRss(searchQuery).then((list) => ({
+        source: 'Bing Web',
+        text:
+          list.length > 0
+            ? `🔎 Kết quả tìm kiếm Web trực tuyến (từ khóa: "${searchQuery}"):\n${list.map((s) => `- ${s}`).join('\n')}`
             : null,
       }))
     );
     tasks.push(
       fetchDuckDuckGoSnippets(searchQuery).then((list) => ({
         source: 'DuckDuckGo',
-        text: list.length > 0 ? `🔎 Kết quả tìm kiếm Web (từ khóa: "${searchQuery}"):\n${list.map((s) => `- ${s}`).join('\n')}` : null,
+        text:
+          list.length > 0
+            ? `🔎 Trích đoạn trang Web liên quan:\n${list.map((s) => `- ${s}`).join('\n')}`
+            : null,
       }))
     );
     tasks.push(
       fetchGoogleNewsRss(searchQuery).then((list) => ({
         source: 'Google News',
-        text: list.length > 0 ? `📰 Tin tức liên quan:\n${list.join('\n')}` : null,
+        text: list.length > 0 ? `📰 Tin tức báo chí mới nhất:\n${list.join('\n')}` : null,
       }))
     );
   }
