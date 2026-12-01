@@ -57,6 +57,7 @@ import { PeriodBreakdownBar } from './PeriodBreakdownBar';
 import { PeriodBreakdownTable } from './PeriodBreakdownTable';
 import { ProductCatalogBreakdownPanel } from './ProductCatalogBreakdownPanel';
 import { ReportExcelImportModal } from './ReportExcelImportModal';
+import './reports-motion.css';
 import {
   FunnelAnomalyGuardStrip,
   KpiAuditLineageDrawer,
@@ -209,6 +210,8 @@ export function ReportsWorkspace() {
   );
   const [salesSortCol, setSalesSortCol] = useState<string>('leadCount');
   const [salesSortDir, setSalesSortDir] = useState<SortDirection>('desc');
+  const [salesSearch, setSalesSearch] = useState('');
+  const [salesNeedsFollowUp, setSalesNeedsFollowUp] = useState(false);
 
   const [showPrevPeriod, setShowPrevPeriod] = useState<boolean>(
     () => loadRouteState<{ showPrevPeriod?: boolean }>('reports')?.showPrevPeriod ?? true,
@@ -754,6 +757,14 @@ export function ReportsWorkspace() {
     });
   }, [data?.tables.bySales, salesSortCol, salesSortDir]);
 
+  const visibleSales = useMemo(() => {
+    const query = salesSearch.trim().toLocaleLowerCase('vi');
+    return sortedSales.filter((sales) => {
+      const matchesSearch = !query || `${sales.salesName} ${sales.roleLabel || ''}`.toLocaleLowerCase('vi').includes(query);
+      return matchesSearch && (!salesNeedsFollowUp || sales.waitingCount > 0 || sales.overdueCount > 0);
+    });
+  }, [sortedSales, salesSearch, salesNeedsFollowUp]);
+
   const channelChartRows = useMemo(() => {
     return (data?.tables.byChannel || []).toSorted((a, b) => b.validCount - a.validCount).slice(0, 6);
   }, [data?.tables.byChannel]);
@@ -1118,7 +1129,7 @@ export function ReportsWorkspace() {
           </div>
         </nav>
 
-        <div className="flex-1 min-w-0 w-full space-y-4">
+        <div key={activeSection} className="reports-section-enter min-w-0 w-full space-y-4">
           {activeSection === 'shared_files' ? (
             <SharedTeamFilesPanel />
           ) : activeSection === 'composer' && canExport ? (
@@ -1153,6 +1164,18 @@ export function ReportsWorkspace() {
               {/* ======================= PHÂN MỤC 1: TỔNG QUAN ======================= */}
               {activeSection === 'overview' && (
                 <>
+                  <section className="rounded-2xl border border-blue-100 bg-gradient-to-br from-[#f2f7ff] via-white to-[#f4fbfa] px-4 py-3 sm:px-5" aria-labelledby="reports-welcome-heading">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="max-w-2xl">
+                        <h2 id="reports-welcome-heading" className="text-sm font-bold text-slate-900">Báo cáo chi tiết</h2>
+                        <p className="mt-1 text-xs leading-relaxed text-slate-600">Chuyển nhanh đến thông tin bạn cần theo dõi.</p>
+                      </div>
+                      <div className="flex flex-wrap gap-2" aria-label="Truy cập nhanh báo cáo">
+                        <button type="button" onClick={() => handleSelectSection('sales_pipeline')} className="reports-quick-link inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-[#1553A2] shadow-sm hover:border-blue-400 hover:bg-blue-50"><Users className="h-4 w-4" /> Xem Kinh doanh <ArrowUpRight className="h-3.5 w-3.5" /></button>
+                        <button type="button" onClick={() => handleSelectSection('products')} className="reports-quick-link inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:border-blue-300 hover:bg-slate-50"><Package className="h-4 w-4" /> Xem sản phẩm <ArrowUpRight className="h-3.5 w-3.5" /></button>
+                      </div>
+                    </div>
+                  </section>
                   {((activeReceivedCount > 0 && activeReceivedCount < 30) ||
                     (data.dataQuality?.missingWebsiteCount ?? 0) > 0 ||
                     (data.dataQuality?.missingProductCount ?? 0) > 0) && (
@@ -2116,14 +2139,23 @@ export function ReportsWorkspace() {
 
                   {/* Bảng hiệu suất Sales */}
                   <section className="rounded-[16px] border border-slate-200 bg-white shadow-xs overflow-hidden">
-                    <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/70">
-                      <h2 className="text-sm font-bold text-[#0F172A]">
-                        Hiệu suất theo nhân sự Kinh doanh
-                      </h2>
-                      <span className="text-xs text-slate-500 tabular-nums">
-                        {sortedSales.length} nhân sự / nhóm
-                      </span>
+                    <div className="px-4 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+                      <div>
+                        <h2 className="text-sm font-bold text-[#0F172A]">Hiệu suất theo nhân sự Kinh doanh</h2>
+                        <p className="mt-1 text-xs text-slate-500">Đang hiển thị {visibleSales.length} / {sortedSales.length} nhân sự hoặc nhóm</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="relative flex items-center">
+                          <Search className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
+                          <span className="sr-only">Tìm nhân sự kinh doanh</span>
+                          <input type="search" value={salesSearch} onChange={(event) => setSalesSearch(event.target.value)} placeholder="Tìm nhân sự..." className="h-9 w-48 rounded-lg border border-slate-200 bg-white pl-9 pr-3 text-xs text-slate-800 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100" />
+                        </label>
+                        <button type="button" aria-pressed={salesNeedsFollowUp} onClick={() => setSalesNeedsFollowUp((value) => !value)} className={`h-9 rounded-lg border px-3 text-xs font-semibold transition ${salesNeedsFollowUp ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
+                          Chờ phản hồi
+                        </button>
+                      </div>
                     </div>
+                    {(salesSearch || salesNeedsFollowUp) && <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500">Bộ lọc chỉ áp dụng cho bảng nhân sự; không thay đổi số liệu tổng hợp hoặc nội dung xuất.</p>}
                     <div className="overflow-x-auto">
                       <table className="w-full text-xs text-left tabular-nums">
                         <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
@@ -2210,14 +2242,14 @@ export function ReportsWorkspace() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
-                          {sortedSales.length === 0 ? (
+                          {visibleSales.length === 0 ? (
                             <tr>
                               <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                                Chưa có dữ liệu nhân sự trong kỳ chọn.
+                                {sortedSales.length === 0 ? 'Chưa có dữ liệu nhân sự trong kỳ chọn.' : 'Không có nhân sự phù hợp với bộ lọc.'}
                               </td>
                             </tr>
                           ) : (
-                            sortedSales.map((s) => {
+                            visibleSales.map((s) => {
                               const rate =
                                 s.validCount > 0
                                   ? `${((s.wonCount / s.validCount) * 100).toFixed(1)}%`

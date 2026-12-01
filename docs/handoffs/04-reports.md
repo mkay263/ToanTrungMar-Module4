@@ -7,6 +7,11 @@
 - Kiểm tra: typecheck workspace web PASS; `check-scope --module 04-reports` PASS cho source trước khi cập nhật handoff; xem local các mục Tổng hợp, Kinh doanh và Soạn báo cáo. Chưa kiểm thử export và mọi vai trò.
 - Tiếp theo: nhóm so sánh giao diện với v2Long; họp leader chốt nguồn dữ liệu, phạm vi và công thức trước khi triển khai tiếp.
 
+## Bổ sung giao diện và tương tác
+
+- Thêm lối tắt báo cáo, tìm/lọc nhân sự trong bảng Kinh doanh, bảng dữ liệu biểu đồ và hoạt ảnh có hỗ trợ giảm chuyển động. Bộ lọc nhân sự chỉ tác động bảng trên màn hình, không đổi export.
+- Đã kiểm tra typecheck web và thao tác tìm/lọc, chuyển mục, mở bảng biểu đồ trên dữ liệu local mẫu. Chưa kiểm thử xuất và tất cả vai trò; không thay nguồn hoặc công thức báo cáo.
+
 Cập nhật: 06/11/2026.  
 Nhóm 4 — Nguyễn Hoàng Minh Khôi.  
 Nhánh Git: `feature/reports-dashboard`.  

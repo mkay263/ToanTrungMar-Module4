@@ -396,6 +396,37 @@ export function ReportsPerformanceChart({
           {startDate} → {endDate}
         </span>
       </div>
+      {series.length > 0 && (
+        <details className="mt-3 rounded-xl border border-slate-100 bg-slate-50/60 text-xs">
+          <summary className="cursor-pointer px-3 py-2.5 font-semibold text-slate-700 hover:text-blue-700">
+            Xem dữ liệu biểu đồ dạng bảng
+          </summary>
+          <div className="overflow-x-auto border-t border-slate-100 px-3 pb-3">
+            <table className="w-full text-left tabular-nums">
+              <caption className="sr-only">Số liệu Lead theo ngày của kỳ đang chọn</caption>
+              <thead className="text-slate-500">
+                <tr>
+                  <th scope="col" className="py-2 pr-3 font-semibold">Ngày</th>
+                  <th scope="col" className="px-3 py-2 text-right font-semibold">Tiếp nhận</th>
+                  <th scope="col" className="px-3 py-2 text-right font-semibold">Hợp lệ</th>
+                  <th scope="col" className="py-2 pl-3 text-right font-semibold">Thành công</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-slate-700">
+                {series.map((point) => (
+                  <tr key={point.bucketStart}>
+                    <th scope="row" className="py-2 pr-3 font-medium">{point.label}</th>
+                    {[point.receivedLeadCount, point.validLeadCount, point.wonLeadCount].map((value, index) => (
+                      <td key={index} className="px-3 py-2 text-right">{point.isMissingDay || value == null ? '—' : value.toLocaleString('vi-VN')}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="pt-2 text-[11px] text-slate-500">Dấu — biểu thị chưa có số liệu cho mốc tương ứng.</p>
+          </div>
+        </details>
+      )}
     </section>
   );
 }
