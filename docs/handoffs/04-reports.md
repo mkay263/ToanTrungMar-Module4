@@ -1,5 +1,12 @@
 # Handoff 04-reports — Báo cáo & Dashboard điều hành
 
+## Cập nhật 01/12/2026 — phương án giao diện nhóm 4
+
+- Nhánh `feature/m04-giao-dien-de-xuat`: cải tiến điều hướng, thu gọn đối chiếu và trình bày lại vùng chỉ số, giới thiệu phần Kinh doanh trong `ReportsWorkspace.tsx`.
+- Giữ nguyên API, nguồn dữ liệu, công thức, quyền và chức năng soạn báo cáo; chưa triển khai kết nối nguồn mới từ M1–M3. Chốt nguồn và định nghĩa với leader trước khi thay đổi tích hợp.
+- Kiểm tra: typecheck workspace web PASS; `check-scope --module 04-reports` PASS cho source trước khi cập nhật handoff; xem local các mục Tổng hợp, Kinh doanh và Soạn báo cáo. Chưa kiểm thử export và mọi vai trò.
+- Tiếp theo: nhóm so sánh giao diện với v2Long; họp leader chốt nguồn dữ liệu, phạm vi và công thức trước khi triển khai tiếp.
+
 Cập nhật: 06/11/2026.  
 Nhóm 4 — Nguyễn Hoàng Minh Khôi.  
 Nhánh Git: `feature/reports-dashboard`.  
