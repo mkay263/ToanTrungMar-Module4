@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import type { M04ResultsReportDto } from '@toantrung/contracts';
@@ -38,6 +38,13 @@ export function ReportsSalesPipelineSection({
   onPrevPendingPage,
   onNextPendingPage,
 }: ReportsSalesPipelineSectionProps) {
+  const [salesSearch, setSalesSearch] = useState('');
+  const [needsFollowUp, setNeedsFollowUp] = useState(false);
+  const query = salesSearch.trim().toLocaleLowerCase('vi');
+  const visibleSales = sortedSales.filter((sales) => {
+    const matches = !query || `${sales.salesName} ${sales.roleLabel || ''}`.toLocaleLowerCase('vi').includes(query);
+    return matches && (!needsFollowUp || sales.waitingCount > 0 || sales.overdueCount > 0);
+  });
   return (
     <div className="space-y-4">
       {data.periodActivity && (
@@ -83,12 +90,26 @@ export function ReportsSalesPipelineSection({
 
       {/* Bảng hiệu suất Sales */}
       <section className="rounded-[16px] border border-slate-200 bg-white shadow-xs overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/70">
-          <h2 className="text-sm font-bold text-[#0F172A]">Hiệu suất theo nhân sự Kinh doanh</h2>
-          <span className="text-xs text-slate-500 tabular-nums">
-            {sortedSales.length} nhân sự / nhóm
-          </span>
+        <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">
+          <div>
+            <h2 className="text-sm font-bold text-[#0F172A]">Hiệu suất theo nhân sự Kinh doanh</h2>
+            <p aria-live="polite" className="mt-1 text-xs text-slate-500 tabular-nums">
+              Hiển thị {visibleSales.length} / {sortedSales.length} nhân sự hoặc nhóm
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label>
+              <span className="sr-only">Tìm nhân sự kinh doanh trong bảng</span>
+              <input type="search" value={salesSearch} onChange={(event) => setSalesSearch(event.target.value)} placeholder="Tìm nhân sự..." className="h-9 w-44 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
+            </label>
+            <button type="button" aria-pressed={needsFollowUp} onClick={() => setNeedsFollowUp((value) => !value)} className={`h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${needsFollowUp ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
+              Có hồ sơ chờ phản hồi
+            </button>
+          </div>
         </div>
+        {(salesSearch || needsFollowUp) && (
+          <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500">Chỉ lọc bảng nhân sự trên màn hình; không thay đổi phạm vi xuất báo cáo.</p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left tabular-nums">
             <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
@@ -175,14 +196,14 @@ export function ReportsSalesPipelineSection({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {sortedSales.length === 0 ? (
+              {visibleSales.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
-                    Chưa có dữ liệu nhân sự trong kỳ chọn.
+                    {sortedSales.length === 0 ? 'Chưa có dữ liệu nhân sự trong kỳ chọn.' : 'Không có nhân sự phù hợp với tìm kiếm hoặc bộ lọc.'}
                   </td>
                 </tr>
               ) : (
-                sortedSales.map((s) => {
+                visibleSales.map((s) => {
                   const rate =
                     s.validCount > 0 ? `${((s.wonCount / s.validCount) * 100).toFixed(1)}%` : '—';
                   return (

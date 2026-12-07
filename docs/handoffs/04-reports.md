@@ -1,5 +1,12 @@
 # Handoff 04-reports — Báo cáo & Dashboard điều hành
 
+## Cập nhật giao diện ngày 07/12/2026
+
+- Nhánh `feature/m04-doi-chieu-bao-cao-moi` được phát triển từ mã v2Long tại commit `29fe678`.
+- Thu gọn phần đối chiếu hồ sơ gốc; bổ sung bảng số liệu bên dưới biểu đồ xu hướng và tìm nhanh nhân sự kinh doanh, bao gồm lọc hồ sơ chờ phản hồi hoặc quá hạn.
+- Bộ lọc nhân sự chỉ áp dụng cho bảng đang hiển thị, không thay đổi phạm vi xuất báo cáo. Không thay đổi API, cơ sở dữ liệu hoặc công thức tính.
+- Đã kiểm tra typecheck toàn dự án, phạm vi module và tìm kiếm trên trình duyệt với dữ liệu thử; chưa kiểm thử đầy đủ tất cả vai trò.
+
 Cập nhật: 06/11/2026.  
 Nhóm 4 — Nguyễn Hoàng Minh Khôi.  
 Nhánh Git: `feature/reports-dashboard`.  
