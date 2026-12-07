@@ -1162,11 +1162,11 @@ export function ReportsWorkspace() {
 
                   <FunnelAnomalyGuardStrip />
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-xs">
-                    <span className="font-semibold text-slate-600">
-                      🔍 Truy vết đối chứng danh sách hồ sơ gốc:
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
+                  <details className="rounded-xl border border-slate-200 bg-white text-xs">
+                    <summary className="cursor-pointer px-4 py-3 font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
+                      Đối chiếu số liệu với hồ sơ gốc
+                    </summary>
+                    <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 p-3">
                       {(
                         [
                           { m: 'received_leads', label: 'Đối chứng Lead tiếp nhận' },
@@ -1186,7 +1186,7 @@ export function ReportsWorkspace() {
                         </button>
                       ))}
                     </div>
-                  </div>
+                  </details>
 
                   {/* 6 KPI (3 × 2) */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -1201,7 +1201,7 @@ export function ReportsWorkspace() {
                       <div className="mt-1.5 text-2xl font-bold text-[#0F172A] tabular-nums">
                         {activeAdCost !== null ? formatVnd(activeAdCost) : 'Chưa tách riêng'}
                       </div>
-                      <div className="mt-1 text-xs text-slate-500 truncate">
+                      <div className="mt-1 text-xs text-slate-500">
                         {showPrevPeriod
                           ? adCostComp.label
                           : data.metrics.adReconciliationNote || 'Chi phí Ads cùng phạm vi'}
