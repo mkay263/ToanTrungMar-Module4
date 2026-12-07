@@ -2,6 +2,8 @@
 
 ## Cập nhật giao diện ngày 07/12/2026
 
+- Bộ lọc bảng nhân sự có thêm lựa chọn riêng cho hồ sơ chờ từ 7 ngày, dùng chỉ số hiện có; chỉ lọc giao diện và không thay đổi dữ liệu xuất. Typecheck web và kiểm tra phạm vi đạt; chưa kiểm thử đầy đủ các vai trò.
+
 - Nhánh `feature/m04-doi-chieu-bao-cao-moi` được phát triển từ mã v2Long tại commit `29fe678`.
 - Thu gọn phần đối chiếu hồ sơ gốc; bổ sung bảng số liệu bên dưới biểu đồ xu hướng và tìm nhanh nhân sự kinh doanh, bao gồm lọc hồ sơ chờ phản hồi hoặc quá hạn.
 - Bộ lọc nhân sự chỉ áp dụng cho bảng đang hiển thị, không thay đổi phạm vi xuất báo cáo. Không thay đổi API, cơ sở dữ liệu hoặc công thức tính.

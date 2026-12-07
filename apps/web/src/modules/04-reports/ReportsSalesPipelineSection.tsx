@@ -43,11 +43,11 @@ export function ReportsSalesPipelineSection({
   onNextPendingPage,
 }: ReportsSalesPipelineSectionProps) {
   const [salesSearch, setSalesSearch] = useState('');
-  const [needsFollowUp, setNeedsFollowUp] = useState(false);
+  const [followUpFilter, setFollowUpFilter] = useState<'all' | 'waiting' | 'overdue'>('all');
   const query = normalizeSearch(salesSearch.trim());
   const visibleSales = sortedSales.filter((sales) => {
     const matches = !query || normalizeSearch(`${sales.salesName} ${sales.roleLabel || ''}`).includes(query);
-    return matches && (!needsFollowUp || sales.waitingCount > 0 || sales.overdueCount > 0);
+    return matches && (followUpFilter === 'all' || (followUpFilter === 'waiting' ? sales.waitingCount > 0 : sales.overdueCount > 0));
   });
   return (
     <div className="space-y-4">
@@ -106,17 +106,22 @@ export function ReportsSalesPipelineSection({
               <span className="sr-only">Tìm nhân sự kinh doanh trong bảng</span>
               <input type="search" value={salesSearch} onChange={(event) => setSalesSearch(event.target.value)} placeholder="Tìm nhân sự..." className="h-9 w-44 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" />
             </label>
-            <button type="button" aria-pressed={needsFollowUp} onClick={() => setNeedsFollowUp((value) => !value)} className={`h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${needsFollowUp ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
-              Có hồ sơ chờ phản hồi
-            </button>
-            {(salesSearch || needsFollowUp) && (
-              <button type="button" onClick={() => { setSalesSearch(''); setNeedsFollowUp(false); }} className="h-9 rounded-lg px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
+            <label>
+              <span className="sr-only">Lọc nhân sự theo tình trạng báo giá</span>
+              <select value={followUpFilter} onChange={(event) => setFollowUpFilter(event.target.value as 'all' | 'waiting' | 'overdue')} className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+                <option value="all">Tất cả nhân sự</option>
+                <option value="waiting">Có hồ sơ chờ phản hồi</option>
+                <option value="overdue">Có hồ sơ chờ từ 7 ngày</option>
+              </select>
+            </label>
+            {(salesSearch || followUpFilter !== 'all') && (
+              <button type="button" onClick={() => { setSalesSearch(''); setFollowUpFilter('all'); }} className="h-9 rounded-lg px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
                 Xóa bộ lọc
               </button>
             )}
           </div>
         </div>
-        {(salesSearch || needsFollowUp) && (
+        {(salesSearch || followUpFilter !== 'all') && (
           <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500">Chỉ lọc bảng nhân sự trên màn hình; không thay đổi phạm vi xuất báo cáo.</p>
         )}
         <div className="overflow-x-auto">
