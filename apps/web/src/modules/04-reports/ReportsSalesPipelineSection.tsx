@@ -5,6 +5,10 @@ import Link from 'next/link';
 import { ChevronLeft, ChevronRight, Clock } from 'lucide-react';
 import type { M04ResultsReportDto } from '@toantrung/contracts';
 
+function normalizeSearch(value: string) {
+  return value.toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd');
+}
+
 export interface ReportsSalesPipelineSectionProps {
   data: M04ResultsReportDto;
   sortedSales: M04ResultsReportDto['tables']['bySales'];
@@ -40,9 +44,9 @@ export function ReportsSalesPipelineSection({
 }: ReportsSalesPipelineSectionProps) {
   const [salesSearch, setSalesSearch] = useState('');
   const [needsFollowUp, setNeedsFollowUp] = useState(false);
-  const query = salesSearch.trim().toLocaleLowerCase('vi');
+  const query = normalizeSearch(salesSearch.trim());
   const visibleSales = sortedSales.filter((sales) => {
-    const matches = !query || `${sales.salesName} ${sales.roleLabel || ''}`.toLocaleLowerCase('vi').includes(query);
+    const matches = !query || normalizeSearch(`${sales.salesName} ${sales.roleLabel || ''}`).includes(query);
     return matches && (!needsFollowUp || sales.waitingCount > 0 || sales.overdueCount > 0);
   });
   return (
@@ -105,6 +109,11 @@ export function ReportsSalesPipelineSection({
             <button type="button" aria-pressed={needsFollowUp} onClick={() => setNeedsFollowUp((value) => !value)} className={`h-9 rounded-lg border px-3 text-xs font-semibold transition-colors ${needsFollowUp ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}>
               Có hồ sơ chờ phản hồi
             </button>
+            {(salesSearch || needsFollowUp) && (
+              <button type="button" onClick={() => { setSalesSearch(''); setNeedsFollowUp(false); }} className="h-9 rounded-lg px-3 text-xs font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
+                Xóa bộ lọc
+              </button>
+            )}
           </div>
         </div>
         {(salesSearch || needsFollowUp) && (
