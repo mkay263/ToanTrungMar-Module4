@@ -391,7 +391,7 @@ export function ReportsPerformanceChart({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 mt-1 border-t border-slate-100 text-[11px] text-slate-500">
-        <span>Chọn chỉ số để bật/tắt đường biểu đồ · Nét đứt: kỳ trước</span>
+        <span>Chọn chỉ số để bật/tắt đường biểu đồ{hasPrevSeries ? ' · Nét đứt: kỳ trước' : ''}</span>
         <span className="tabular-nums">
           {startDate} → {endDate}
         </span>
@@ -410,15 +410,21 @@ export function ReportsPerformanceChart({
                   <th scope="col" className="px-3 py-2 text-right font-semibold">Tiếp nhận</th>
                   <th scope="col" className="px-3 py-2 text-right font-semibold">Hợp lệ</th>
                   <th scope="col" className="py-2 pl-3 text-right font-semibold">Thành công</th>
+                  {hasPrevSeries && <th scope="col" className="py-2 pl-3 text-right font-semibold">Kỳ trước · {computed.prevMeta.label}</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
-                {series.map((point) => (
+                {series.map((point, index) => (
                   <tr key={point.bucketStart}>
-                    <th scope="row" className="py-2 pr-3 font-medium">{point.label}</th>
+                    <th scope="row" className="py-2 pr-3 font-medium">{point.bucketStart}</th>
                     {[point.receivedLeadCount, point.validLeadCount, point.wonLeadCount].map((value, index) => (
                       <td key={index} className="px-3 py-2 text-right">{point.isMissingDay || value == null ? '—' : value.toLocaleString('vi-VN')}</td>
                     ))}
+                    {hasPrevSeries && (
+                      <td className="py-2 pl-3 text-right">
+                        {previousSeries[index] ? `${previousSeries[index].bucketStart}: ${computed.prevMeta.getValue(previousSeries[index])?.toLocaleString('vi-VN') ?? '—'}` : '—'}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
