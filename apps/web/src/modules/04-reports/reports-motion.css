@@ -1,0 +1,18 @@
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes reports-section-reveal {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .reports-section-enter {
+    animation: reports-section-reveal 240ms ease-out both;
+  }
+
+  .reports-quick-link {
+    transition: transform 160ms ease, background-color 160ms ease, border-color 160ms ease;
+  }
+
+  .reports-quick-link:hover {
+    transform: translateY(-2px);
+  }
+}
