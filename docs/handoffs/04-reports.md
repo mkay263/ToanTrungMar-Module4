@@ -6,6 +6,8 @@
 - Thu gọn phần đối chiếu hồ sơ gốc; bổ sung bảng số liệu bên dưới biểu đồ xu hướng và tìm nhanh nhân sự kinh doanh, bao gồm lọc hồ sơ chờ phản hồi hoặc quá hạn.
 - Bộ lọc nhân sự chỉ áp dụng cho bảng đang hiển thị, không thay đổi phạm vi xuất báo cáo. Không thay đổi API, cơ sở dữ liệu hoặc công thức tính.
 - Đã kiểm tra typecheck toàn dự án, phạm vi module và tìm kiếm trên trình duyệt với dữ liệu thử; chưa kiểm thử đầy đủ tất cả vai trò.
+- Tiếp tục cải tiến: tìm nhân sự không dấu và xóa bộ lọc; bảng xu hướng hiển thị ngày đầy đủ và số liệu kỳ trước theo đường so sánh; làm rõ mốc chờ từ 7 ngày theo điều kiện hiện có của API.
+- Kiểm tra bổ sung: typecheck web, `git diff --check`, kiểm tra phạm vi module; thử tìm kiếm không dấu, xóa lọc và mở bảng đối chiếu trên trình duyệt với dữ liệu thử. Chưa kiểm thử đầy đủ mọi vai trò và các tổ hợp kỳ báo cáo.
 
 Cập nhật: 06/11/2026.  
 Nhóm 4 — Nguyễn Hoàng Minh Khôi.  

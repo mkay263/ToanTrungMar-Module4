@@ -185,7 +185,7 @@ export function ReportsSalesPipelineSection({
                     onClick={() => handleSalesSortClick('overdueCount')}
                     className="inline-flex items-center gap-1 hover:text-slate-900"
                   >
-                    <span>Quá hạn &gt;7n</span>
+                    <span>Chờ từ 7 ngày</span>
                     {renderSortIcon('overdueCount', salesSortCol, salesSortDir)}
                   </button>
                 </th>
@@ -260,6 +260,9 @@ export function ReportsSalesPipelineSection({
             Xem trên trang Lead →
           </Link>
         </div>
+        {data.tables.pendingActionLeads.rows.length > 0 && (
+          <p className="border-b border-slate-100 px-4 py-2 text-xs text-slate-500">Hồ sơ đã chờ từ 7 ngày được đánh dấu màu đỏ.</p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left tabular-nums">
             <thead className="bg-slate-50 text-slate-600 uppercase border-b border-slate-200">
